@@ -98,7 +98,7 @@ export const PasswordLoginScreen = () => {
                     <TextField
                         value={phoneNumber}
                         onChangeText={setPhoneNumber}
-                        label="Phone Number"
+                        label="Phone number"
                         placeholder="9999999999"
                         keyboardType="phone-pad"
                         placeholderTextColor={theme.colors.palette.slate400}

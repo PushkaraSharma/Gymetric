@@ -14,6 +14,7 @@ import { setCrashlyticsUser } from '@/services/crashlyticsService'
 import { getAuth, signInWithPhoneNumber } from '@react-native-firebase/auth';
 import { VersionFooter } from "@/components/VersionFooter"
 import { ChevronLeft } from "lucide-react-native"
+import { formatPhone, phoneAuthMessage } from "@/utils/Helper"
 
 export const OTPVerificationScreen = () => {
     const { theme, isDark } = useAppTheme()
@@ -66,9 +67,10 @@ export const OTPVerificationScreen = () => {
             setConfirmResult(newConfirmation)
             setTimer(30)
             setCanResend(false)
+            setCode("")
         } catch (e: any) {
-            console.error("Resend error", e)
-            setError(e.message || "Failed to resend OTP. Try again later.")
+            console.warn("Resend error", e)
+            setError(phoneAuthMessage(e))
         } finally {
             setOtpSending(false)
         }
@@ -98,12 +100,12 @@ export const OTPVerificationScreen = () => {
                     setCrashlyticsUser(response.data?.userId ?? null)
                 }
             } else {
-                setError("Verification failed.")
+                setError("Couldn't log you in. Try again.")
                 isFinalizing.current = false
             }
         } catch (e: any) {
-            console.error("Backend Verification Error", e)
-            setError("Error verifying with server.")
+            console.warn("Backend Verification Error", e)
+            setError("Couldn't log you in. Check your connection and try again.")
             isFinalizing.current = false
         } finally {
             setIsLoading(false)
@@ -113,7 +115,7 @@ export const OTPVerificationScreen = () => {
     const handleVerify = async (otpCode?: string) => {
         const codeToVerify = otpCode || code
         if (!codeToVerify || codeToVerify.length < 6) {
-            setError("Please enter a valid 6-digit code")
+            setError("Enter the 6-digit code from the SMS")
             return
         }
 
@@ -128,12 +130,8 @@ export const OTPVerificationScreen = () => {
                 await finalizeLogin(result.user)
             }
         } catch (e: any) {
-            console.error("Manual Verification Error", e)
-            let msg = "Invalid code. Please try again."
-            if (e.code === 'auth/invalid-verification-code') msg = "Invalid code."
-            if (e.code === 'auth/code-expired') msg = "Code expired. Resend code."
-            if (e.code === 'auth/session-expired') msg = "Session expired. Try again."
-            setError(msg)
+            console.warn("Manual Verification Error", e)
+            setError(phoneAuthMessage(e, "That code didn't work. Try again."))
             isFinalizing.current = false
         } finally {
             setIsLoading(false)
@@ -168,14 +166,14 @@ export const OTPVerificationScreen = () => {
                 <View style={styles.logoContainer}>
                     <Image source={isDark ? require("../../../assets/images/app-icon-dark.png") : require("../../../assets/images/app-icon.png")} style={styles.logo} />
                 </View>
-                <Text style={styles.title}>Enter Code</Text>
-                <Text style={styles.subtitle}>We sent it to {phoneNumber}</Text>
+                <Text style={styles.title}>Enter the code</Text>
+                <Text style={styles.subtitle}>We sent a 6-digit code by SMS to {formatPhone(phoneNumber)}</Text>
 
                 <TextField
                     value={code}
                     onChangeText={handleCodeChange}
-                    label="Verification Code"
-                    placeholder="123456"
+                    label="6-digit code"
+                    placeholder="------"
                     keyboardType="number-pad"
                     autoFocus
                     maxLength={6}
@@ -189,7 +187,7 @@ export const OTPVerificationScreen = () => {
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
                 <Button
-                    title={isLoading ? "Verifying..." : "Verify"}
+                    title={isLoading ? "Verifying…" : "Verify"}
                     variant="primary"
                     onPress={() => handleVerify()}
                     disabled={isLoading || otpSending}
@@ -204,7 +202,7 @@ export const OTPVerificationScreen = () => {
                         <Text
                             style={styles.resendLink}
                             onPress={handleResendOtp}
-                        >Resend Code</Text>
+                        >Resend code</Text>
                     ) : (
                         <Text style={styles.timerText}>Resend code in {timer}s</Text>
                     )}

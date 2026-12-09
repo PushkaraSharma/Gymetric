@@ -8,6 +8,7 @@ import { getAuth, signInWithPhoneNumber } from '@react-native-firebase/auth';
 import { useNavigation } from "@react-navigation/native"
 import { api } from "@/services/Api"
 import { storage } from "@/utils/LocalStorage"
+import { phoneAuthMessage } from "@/utils/Helper"
 import { VersionFooter } from "@/components/VersionFooter";
 
 type StaffMatch = {
@@ -41,7 +42,7 @@ export const PhoneLoginScreen = () => {
         const phoneToUse = phoneInput.replace(/\s/g, '')
 
         if (!phoneToUse || phoneToUse.length < 10) {
-            setError("Please enter a valid phone number")
+            setError("Enter your 10-digit mobile number")
             return
         }
 
@@ -71,8 +72,8 @@ export const PhoneLoginScreen = () => {
                 await sendOtp(formattedNumber)
             }
         } catch (e: any) {
-            console.error(e);
-            setError("Something went wrong. Please try again.")
+            console.warn(e);
+            setError(phoneAuthMessage(e))
         } finally {
             setIsLoading(false)
         }
@@ -92,9 +93,9 @@ export const PhoneLoginScreen = () => {
         setIsLoading(true)
         try {
             await sendOtp(staffMatch.formatted)
-        } catch (e) {
-            console.error(e)
-            setError("Something went wrong. Please try again.")
+        } catch (e: any) {
+            console.warn(e)
+            setError(phoneAuthMessage(e))
         } finally {
             setIsLoading(false)
         }
@@ -166,7 +167,7 @@ export const PhoneLoginScreen = () => {
                             setTimeout(() => handleContinue(text), 100)
                         }
                     }}
-                    label="Phone Number"
+                    label="Phone number"
                     placeholder="9999999999"
                     placeholderTextColor={theme.colors.palette.slate400}
                     keyboardType="phone-pad"
