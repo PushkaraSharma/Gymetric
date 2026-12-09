@@ -18,8 +18,8 @@ const ReportsScreen = () => {
   const hasFeature = useFeatures()
 
   return (
-    <Screen preset="fixed" safeAreaEdges={['bottom']} contentContainerStyle={{ flex: 1 }}>
-      <Header title="Reports" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop />
+    <Screen preset="fixed" safeAreaEdges={['bottom']} systemBarStyle="light" contentContainerStyle={{ flex: 1 }}>
+      <Header title="Reports" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.primary} foregroundColor={colors.white} safeAreaTop />
       <ScrollView contentContainerStyle={{ padding: spacing.md }}>
         <View style={themed($group)}>
           {REPORT_KINDS.map((item, index) => {

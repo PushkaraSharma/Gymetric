@@ -61,11 +61,11 @@ export const ActivityCard = React.memo(({ item, grouped, showDivider }: Activity
   const { themed, theme: { colors } } = useAppTheme()
 
   const ActivityIcons: { [key: string]: JSX.Element } = {
-    ONBOARDING: <UserPlus size={20} color={colors.success} />,
-    RENEWAL: <RefreshCw size={20} color={colors.primary} />,
-    EXPIRY: <AlertCircle size={20} color={colors.error} />,
-    PAYMENT: <Wallet size={20} color={colors.success} />,
-    ADVANCE_RENEWAL: <RefreshCw size={20} color={colors.primary} />,
+    ONBOARDING: <UserPlus size={18} color={colors.success} />,
+    RENEWAL: <RefreshCw size={18} color={colors.primary} />,
+    EXPIRY: <AlertCircle size={18} color={colors.error} />,
+    PAYMENT: <Wallet size={18} color={colors.success} />,
+    ADVANCE_RENEWAL: <RefreshCw size={18} color={colors.primary} />,
   }
 
   return (
@@ -75,20 +75,18 @@ export const ActivityCard = React.memo(({ item, grouped, showDivider }: Activity
         onPress={() => item?.memberId && navigate('Client Profile', { data: { _id: item.memberId } })}
       >
         <View style={themed($activityIconWrapper)}>
-          {ActivityIcons[item?.type ?? ''] || <ActivityIconLucide size={20} color={colors.primary} />}
+          {ActivityIcons[item?.type ?? ''] || <ActivityIconLucide size={18} color={colors.primary} />}
         </View>
         <View style={$activityContent}>
           <View style={$activityTopRow}>
-            <Text style={themed($activityTitle)} text={item?.title ?? ''} />
-            <Text
-              style={themed($activityTime)}
-              text={formatDistanceToNow(new Date(item?.date || new Date()), { addSuffix: true })}
-            />
+            <Text style={themed($activityTitle)} numberOfLines={1} text={item?.title ?? ''} />
+            {item?.amount ? <Text style={themed($activityAmount)} text={rupees(item.amount)} /> : null}
           </View>
-          <Text style={themed($activityDesc)} numberOfLines={1} text={item?.description ?? ''} />
-          {item?.amount ? (
-            <Text style={themed($activityAmount)} text={rupees(item.amount)} />
-          ) : null}
+          <Text
+            style={themed($activityDesc)}
+            numberOfLines={1}
+            text={[item?.description, formatDistanceToNow(new Date(item?.date || new Date()), { addSuffix: true })].filter(Boolean).join(' · ')}
+          />
         </View>
       </Pressable>
     </MotiView>
@@ -117,20 +115,21 @@ const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.lg, 
 const $emptyText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim, fontSize: 14 })
 const $activityCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: 'row',
+  alignItems: 'center',
   backgroundColor: colors.surface,
-  padding: spacing.md,
+  paddingVertical: spacing.sm,
+  paddingHorizontal: spacing.md,
   borderRadius: 16,
   marginBottom: 12,
   borderWidth: 1,
   borderColor: colors.border,
 })
 const $activityIconWrapper: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  width: 40, height: 40, borderRadius: 12, backgroundColor: colors.background,
+  width: 36, height: 36, borderRadius: 10, backgroundColor: colors.background,
   alignItems: 'center', justifyContent: 'center', marginRight: 12,
 })
 const $activityContent: ViewStyle = { flex: 1 }
-const $activityTopRow: ViewStyle = { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }
-const $activityTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({ fontWeight: typography.semiBold, fontSize: 14, color: colors.text })
-const $activityTime: ThemedStyle<TextStyle> = ({ colors }) => ({ fontSize: 10, color: colors.textDim })
-const $activityDesc: ThemedStyle<TextStyle> = ({ colors }) => ({ fontSize: 12, color: colors.textDim })
-const $activityAmount: ThemedStyle<TextStyle> = ({ colors, typography }) => ({ fontSize: 14, fontWeight: typography.bold, color: colors.text, marginTop: 4 })
+const $activityTopRow: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 8 }
+const $activityTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({ flex: 1, fontWeight: typography.semiBold, fontSize: 14, lineHeight: 19, color: colors.text })
+const $activityDesc: ThemedStyle<TextStyle> = ({ colors }) => ({ fontSize: 12, lineHeight: 16, color: colors.textDim })
+const $activityAmount: ThemedStyle<TextStyle> = ({ colors, typography }) => ({ fontSize: 14, lineHeight: 19, fontWeight: typography.bold, color: colors.text })

@@ -92,7 +92,7 @@ const ReportDetailScreen = ({ route }: any) => {
 
   const menuButton = (
     <Pressable onPress={() => sheetRef.current?.present()} hitSlop={12} style={{ paddingHorizontal: spacing.md }} accessibilityLabel="Download options" disabled={exporting}>
-      {exporting ? <ActivityIndicator color={colors.primary} /> : <EllipsisVertical size={22} color={colors.text} />}
+      {exporting ? <ActivityIndicator color={colors.white} /> : <EllipsisVertical size={22} color={colors.white} />}
     </Pressable>
   )
 
@@ -102,8 +102,8 @@ const ReportDetailScreen = ({ route }: any) => {
   ]
 
   return (
-    <Screen preset="fixed" safeAreaEdges={['bottom']} contentContainerStyle={{ flex: 1 }}>
-      <Header title={title} leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop RightActionComponent={menuButton} />
+    <Screen preset="fixed" safeAreaEdges={['bottom']} systemBarStyle="light" contentContainerStyle={{ flex: 1 }}>
+      <Header title={title} leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.primary} foregroundColor={colors.white} safeAreaTop RightActionComponent={menuButton} />
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}>
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
           {(['from', 'to'] as const).map((end) => (

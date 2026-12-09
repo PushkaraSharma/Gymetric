@@ -18,6 +18,8 @@ export interface HeaderProps {
     leftIcon?: string;
     onLeftPress?: () => void;
     backgroundColor?: string;
+    /** Title, subtitle and back arrow colour, for coloured backgrounds. */
+    foregroundColor?: string;
     RightActionComponent?: React.ReactNode;
     safeAreaTop?: boolean;
 }
@@ -33,6 +35,7 @@ export function Header({
     leftIcon,
     onLeftPress,
     backgroundColor,
+    foregroundColor,
     RightActionComponent,
     safeAreaTop = false,
 }: HeaderProps) {
@@ -61,7 +64,7 @@ export function Header({
                         leftAction
                     ) : (showBack || leftIcon) ? (
                         <Pressable onPress={handleBack} style={styles.backBtn}>
-                            <ArrowLeft size={24} color={theme.colors.text} />
+                            <ArrowLeft size={24} color={foregroundColor ?? theme.colors.text} />
                         </Pressable>
                     ) : (
                         <View style={styles.placeholder} />
@@ -73,9 +76,9 @@ export function Header({
                         centerAction
                     ) : (
                         <>
-                            <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
+                            <Text style={[styles.headerTitle, foregroundColor ? { color: foregroundColor } : null]} numberOfLines={1}>{title}</Text>
                             {subTitle ? (
-                                <Text style={styles.headerSubtitle} numberOfLines={1}>{subTitle}</Text>
+                                <Text style={[styles.headerSubtitle, foregroundColor ? { color: foregroundColor, opacity: 0.8 } : null]} numberOfLines={1}>{subTitle}</Text>
                             ) : null}
                         </>
                     )}
