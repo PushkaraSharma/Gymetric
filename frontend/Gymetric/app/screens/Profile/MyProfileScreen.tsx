@@ -1,5 +1,5 @@
 import { ActivityIndicator, Image, LayoutAnimation, Linking, Pressable, ScrollView, Share, View, ViewStyle, TextStyle, Platform } from 'react-native'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Constants from 'expo-constants'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -12,19 +12,19 @@ import {
   FileText,
   HelpCircle,
   Key,
+  Lock,
   LogOut,
   MessageCircle,
   Moon,
+  Pencil,
   Phone,
   Share2,
   Sun,
-  UserRound,
 } from 'lucide-react-native'
 import Toast from 'react-native-toast-message'
 import { Screen } from '@/components/Screen'
 import { Text } from '@/components/Text'
-import { TextField } from '@/components/TextField'
-import { Button } from '@/components/Button'
+import { EditProfileSheet, EditProfileSheetRef } from '@/components/profile/EditProfileSheet'
 import { Switch } from '@/components/Toggle/Switch'
 import { MenuRow, MenuSection } from '@/components/common/MenuRow'
 import { ConfirmationModal } from '@/components/common/ConfirmationModal'
@@ -34,7 +34,7 @@ import { ThemedStyle } from '@/theme/types'
 import { api } from '@/services/Api'
 import { remove } from '@/utils/LocalStorage'
 import { OTA_VERSION, WEBSITE_URL } from '@/utils/Constants'
-import { getInitials } from '@/utils/Helper'
+import { formatPhone, getInitials } from '@/utils/Helper'
 import { useImagePicker } from '@/utils/useImagePicker'
 import { useSubscription, useViewer } from '@/utils/permissions'
 import { openSupportChat, PLAN_LABEL } from '@/utils/premium'
@@ -50,9 +50,7 @@ const MyProfileScreen = () => {
   const isOwner = useViewer().roleKey === 'owner'
   const subscription = useSubscription()
   const [me, setMe] = useState<Me | null>(null)
-  const [editingName, setEditingName] = useState(false)
-  const [name, setName] = useState('')
-  const [saving, setSaving] = useState(false)
+  const editSheet = useRef<EditProfileSheetRef>(null)
   const [uploading, setUploading] = useState(false)
   const [showLogout, setShowLogout] = useState(false)
   const { showImagePickerOptions, ImagePickerSheet } = useImagePicker()
@@ -61,7 +59,6 @@ const MyProfileScreen = () => {
     const response = await api.getMe()
     if (response.kind === 'ok') {
       setMe(response.data)
-      setName(response.data?.name ?? '')
     }
   }, [])
 
@@ -69,19 +66,6 @@ const MyProfileScreen = () => {
     load()
     api.gymInfo() // refreshes the plan and role shown here
   }, [load])
-
-  const saveName = async () => {
-    if (!name.trim()) return
-    setSaving(true)
-    const response = await api.updateMe({ name: name.trim() })
-    setSaving(false)
-    if (response.kind === 'ok') {
-      setMe(response.data)
-      setEditingName(false)
-      Toast.show({ type: 'success', text1: 'Name updated' })
-      api.gymInfo()
-    }
-  }
 
   const changePhoto = () =>
     showImagePickerOptions(async (uri) => {
@@ -162,23 +146,18 @@ const MyProfileScreen = () => {
               </View>
             ) : null}
             <Text size="sm" style={$heroGym} numberOfLines={1} text={me?.gymName ?? ''} />
+            {me ? (
+              <Pressable onPress={() => editSheet.current?.present()} style={$editPill} accessibilityRole="button" accessibilityLabel="Edit profile">
+                <Pencil size={14} color="#FFFFFF" />
+                <Text size="xs" weight="semiBold" style={$white} text="Edit profile" />
+              </Pressable>
+            ) : null}
           </View>
         </LinearGradient>
 
         <View style={themed($body)}>
           <MenuSection>
-            {editingName ? (
-              <View style={{ padding: spacing.md, gap: spacing.sm }}>
-                <TextField label="Your name" value={name} onChangeText={setName} autoFocus autoCapitalize="words" />
-                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                  <Button title="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => { setEditingName(false); setName(me?.name ?? '') }} />
-                  <Button title="Save" style={{ flex: 1 }} loading={saving} onPress={saveName} />
-                </View>
-              </View>
-            ) : (
-              <MenuRow icon={UserRound} label="Name" description={me?.name} onPress={() => setEditingName(true)} divider />
-            )}
-            <MenuRow icon={Phone} label="Phone" description={me?.phoneNumber} color={colors.success} divider />
+            <MenuRow icon={Phone} label="Phone" description={formatPhone(me?.phoneNumber)} color={colors.success} right={<Lock size={16} color={colors.textDim} />} divider />
             <MenuRow
               icon={Key}
               label={me?.hasPassword ? 'Change password' : 'Set a password'}
@@ -231,6 +210,7 @@ const MyProfileScreen = () => {
         </View>
       </ScrollView>
       <ImagePickerSheet />
+      {me ? <EditProfileSheet ref={editSheet} name={me.name} phoneNumber={formatPhone(me.phoneNumber)} onSaved={setMe} /> : null}
       <ConfirmationModal
         visible={showLogout}
         onClose={() => setShowLogout(false)}
@@ -294,6 +274,18 @@ const $roleChip: ViewStyle = {
 }
 
 const $heroGym: TextStyle = { color: 'rgba(255,255,255,0.85)', marginTop: 6 }
+
+const $editPill: ViewStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 6,
+  marginTop: 12,
+  paddingHorizontal: 14,
+  paddingVertical: 7,
+  borderRadius: 999,
+  borderWidth: 1,
+  borderColor: 'rgba(255,255,255,0.5)',
+}
 
 const $body: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,

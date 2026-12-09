@@ -32,3 +32,9 @@ export const validateNextStep = (form: ClientOnBoardingType, selectedMembership:
   }
   return true;
 };
+// "+919711583364" or "9711583364" → "+91 97115 83364"; anything else is returned as is.
+export const formatPhone = (phone?: string | null) => {
+  const digits = (phone ?? '').replace(/\D/g, '')
+  const local = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.length === 10 ? digits : null
+  return local ? `+91 ${local.slice(0, 5)} ${local.slice(5)}` : phone ?? ''
+}
