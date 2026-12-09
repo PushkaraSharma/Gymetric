@@ -25,10 +25,17 @@ const StaffScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
   const canManage = usePermission('staff.manage')
   const [people, setPeople] = useState<any[] | null>(null)
+  const [failed, setFailed] = useState(false)
 
+  // A failed load keeps the last list; with nothing loaded yet it offers a retry, never "No staff yet".
   const load = useCallback(async () => {
     const response = await api.listStaff()
-    setPeople(response.kind === 'ok' ? response.data ?? [] : [])
+    if (response.kind === 'ok') {
+      setPeople(response.data ?? [])
+      setFailed(false)
+    } else {
+      setFailed(true)
+    }
   }, [])
 
   useFocusEffect(useCallback(() => { load() }, [load]))
@@ -37,7 +44,12 @@ const StaffScreen = () => {
     <Screen preset="fixed" contentContainerStyle={{ flex: 1 }} safeAreaEdges={['bottom']}>
       <Header title="Staff" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop />
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}>
-        {people === null ? (
+        {people === null && failed ? (
+          <Pressable style={themed($empty)} onPress={() => { setFailed(false); load() }}>
+            <Text weight="semiBold" text="Couldn't load your staff" />
+            <Text size="xs" style={{ color: colors.tint, marginTop: 4 }} text="Tap to try again" />
+          </Pressable>
+        ) : people === null ? (
           <Skeleton width="100%" height={72} borderRadius={16} />
         ) : people.length === 0 ? (
           <View style={themed($empty)}>
