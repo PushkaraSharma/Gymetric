@@ -26,9 +26,17 @@ import {
   matchesGenderFilter,
   matchesPlanFilter,
   sortClients,
+  attentionFor,
+  Attention,
 } from '@/utils/clientFilters'
+import { usePermissions } from '@/utils/permissions'
+import CollectPaymentModal from './CollectPaymentModal'
 import { MembersSortSheet, MembersSortSheetRef } from '@/components/clients/MembersSortSheet'
 import { MembersFilterSheet, MembersFilterSheetRef } from '@/components/clients/MembersFilterSheet'
+
+type Row =
+  | { kind: 'header'; title: string; attention?: boolean }
+  | { kind: 'client'; client: any; attention?: Attention }
 
 const ClientsList = ({ route }: any) => {
   const { themed, theme: { colors, spacing } } = useAppTheme()
@@ -36,6 +44,9 @@ const ClientsList = ({ route }: any) => {
   const clients = useAppSelector(selectAllClients)
   const sortSheetRef = useRef<MembersSortSheetRef>(null)
   const filterSheetRef = useRef<MembersFilterSheetRef>(null)
+  const can = usePermissions()
+  const [collectClient, setCollectClient] = useState<any>(null)
+  const [collectOpen, setCollectOpen] = useState(false)
 
   const [searchText, setSearchText] = useState('')
   const selectedFilter = (route?.params?.filter ?? 'All Clients') as StatusFilterId
@@ -111,6 +122,35 @@ const ClientsList = ({ route }: any) => {
     return sortClients(list, sortKey)
   }, [clients, selectedFilter, searchText, sortKey, genderFilter, selectedPlans])
 
+  // On the plain "All Clients" view, clients who need the owner today come first.
+  const rows = useMemo<Row[]>(() => {
+    const all: Row[] = filteredClients.map((client: any) => ({ kind: 'client', client }))
+    if (selectedFilter !== 'All Clients' || searchText.trim()) return all
+    const now = new Date()
+    const urgent: (Row & { kind: 'client' })[] = []
+    const rest: Row[] = []
+    filteredClients.forEach((client: any) => {
+      const attention = attentionFor(client, now)
+      if (attention) urgent.push({ kind: 'client', client, attention })
+      else rest.push({ kind: 'client', client })
+    })
+    if (!urgent.length) return all
+    urgent.sort((a, b) => a.attention!.rank - b.attention!.rank)
+    return [
+      { kind: 'header', title: `Needs attention · ${urgent.length}`, attention: true },
+      ...urgent,
+      ...(rest.length ? [{ kind: 'header', title: `Everyone else · ${rest.length}` } as Row, ...rest] : []),
+    ]
+  }, [filteredClients, selectedFilter, searchText])
+
+  const actionFor = (client: any, attention?: Attention) => {
+    if (attention?.action === 'renew' && can('clients.renew'))
+      return { label: 'Renew', onPress: () => navigate('Renew Membership', { client }) }
+    if (attention?.action === 'collect' && can('clients.collect') && client.role !== 'dependent')
+      return { label: 'Collect', onPress: () => { setCollectClient(client); setCollectOpen(true) } }
+    return undefined
+  }
+
   const applyFilters = (plans: string[], gender: GenderFilter) => {
     setSelectedPlans(plans)
     setGenderFilter(gender)
@@ -163,13 +203,19 @@ const ClientsList = ({ route }: any) => {
         ) : (
           <FlatList
             style={{ flex: 1 }}
-            data={filteredClients}
-            keyExtractor={(item) => item._id || item.phoneNumber}
-            renderItem={({ item, index }) => (
+            data={rows}
+            keyExtractor={(row) => row.kind === 'header' ? row.title : (row.client._id || row.client.phoneNumber)}
+            renderItem={({ item: row, index }) => row.kind === 'header' ? (
+              <Text size="xs" weight="semiBold" style={[themed($sectionLabel), { color: row.attention ? colors.warning : colors.textDim }]}>
+                {row.title}
+              </Text>
+            ) : (
               <ClientListCard
-                client={item}
+                client={row.client}
                 index={index}
-                onPress={() => navigate('Client Profile', { data: item })}
+                onPress={() => navigate('Client Profile', { data: row.client })}
+                note={row.attention ? { text: row.attention.text, tone: row.attention.tone } : undefined}
+                action={actionFor(row.client, row.attention)}
               />
             )}
             contentContainerStyle={{ paddingBottom: 120 }}
@@ -208,6 +254,13 @@ const ClientsList = ({ route }: any) => {
       <Pressable style={themed($fab)} onPress={() => navigate('Add Client')}>
         <Plus size={26} color={colors.background} />
       </Pressable>
+
+      <CollectPaymentModal
+        visible={collectOpen}
+        client={collectClient}
+        onClose={() => setCollectOpen(false)}
+        onSuccess={() => getClients(false)}
+      />
 
       <MembersSortSheet ref={sortSheetRef} sortKey={sortKey} onSelect={setSortKey} />
       <MembersFilterSheet
@@ -271,6 +324,14 @@ const $stickyHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingTop: spacing.sm,
   paddingBottom: spacing.sm,
   zIndex: 2,
+})
+
+const $sectionLabel: ThemedStyle<TextStyle> = ({ spacing }) => ({
+  textTransform: 'uppercase',
+  letterSpacing: 0.6,
+  marginTop: spacing.xs,
+  marginBottom: spacing.xs,
+  marginLeft: 4,
 })
 
 const $pageTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({

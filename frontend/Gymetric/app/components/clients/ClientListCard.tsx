@@ -12,9 +12,13 @@ type Props = {
     client: any
     index: number
     onPress: () => void
+    /** Why this client needs attention, shown in place of the plan line. */
+    note?: { text: string; tone: 'warning' | 'error' }
+    /** Quick action shown in place of the status badges. */
+    action?: { label: string; onPress: () => void }
 }
 
-export function ClientListCard({ client, index, onPress }: Props) {
+export function ClientListCard({ client, index, onPress, note, action }: Props) {
     const { theme: { colors, typography }, themed } = useAppTheme()
 
     const getStatusStyle = (st: string) => {
@@ -48,6 +52,12 @@ export function ClientListCard({ client, index, onPress }: Props) {
                         <Text weight="semiBold" size="sm" numberOfLines={1} style={{ flex: 1 }}>{client.name}</Text>
                     </View>
                     <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{client.phoneNumber}</Text>
+                    {note ? (
+                        <Text size="xxs" numberOfLines={2} style={{ color: colors.textDim }}>
+                            {client.activeMembership?.planName ? `${client.activeMembership.planName} · ` : ''}
+                            <Text size="xxs" weight="medium" style={{ color: note.tone === 'error' ? colors.error : colors.warning }}>{note.text}</Text>
+                        </Text>
+                    ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         {client.activeMembership?.planName && (
                             <Text size="xxs" style={{ color: colors.textDim }}>{client.activeMembership.planName}</Text>
@@ -55,7 +65,7 @@ export function ClientListCard({ client, index, onPress }: Props) {
                         {isExpiringSoon && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                                 <Clock size={11} color={colors.palette.indigo500} />
-                                <Text size="xxs" style={{ color: colors.palette.indigo500 }}>{daysLeft}d left</Text>
+                                <Text size="xxs" style={{ color: colors.palette.indigo500 }}>{daysLeft === 0 ? 'Ends today' : `${daysLeft}d left`}</Text>
                             </View>
                         )}
                         {/* {daysLeft !== null && daysLeft < 0 && (
@@ -65,7 +75,13 @@ export function ClientListCard({ client, index, onPress }: Props) {
                             </View>
                         )} */}
                     </View>
+                    )}
                 </View>
+                {action ? (
+                    <Pressable onPress={action.onPress} hitSlop={6} style={[themed($actionPill), { borderColor: colors.primary }]}>
+                        <Text size="xs" weight="semiBold" style={{ color: colors.primary }}>{action.label}</Text>
+                    </Pressable>
+                ) : (
                 <View style={{ alignItems: 'center', gap: 6, flexDirection: 'row' }}>
                     <View style={{ gap: 8 }}>
                         <View style={[themed($badge), { backgroundColor: st.bg }]}>
@@ -80,6 +96,7 @@ export function ClientListCard({ client, index, onPress }: Props) {
 
                     <ChevronRight size={18} color={colors.borderStrong} />
                 </View>
+                )}
             </Pressable>
         </MotiView>
     )
@@ -100,4 +117,11 @@ const $badge: ThemedStyle<ViewStyle> = () => ({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
+})
+
+const $actionPill: ThemedStyle<ViewStyle> = () => ({
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1.5,
 })
