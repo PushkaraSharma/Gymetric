@@ -212,7 +212,8 @@ const ClientsList = ({ route }: any) => {
             ) : (
               <ClientListCard
                 client={row.client}
-                index={index}
+                first={index === 0 || rows[index - 1].kind === 'header'}
+                last={index === rows.length - 1 || rows[index + 1].kind === 'header'}
                 onPress={() => navigate('Client Profile', { data: row.client })}
                 note={row.attention ? { text: row.attention.text, tone: row.attention.tone } : undefined}
                 action={actionFor(row.client, row.attention)}
