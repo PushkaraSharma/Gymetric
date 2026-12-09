@@ -14,25 +14,20 @@ import { selectGymInfo } from '@/redux/state/GymStates'
 import { useWhatsAppOn } from '@/utils/permissions'
 import { ShareReceiptButton } from '@/components/ShareReceiptButton'
 import { ReceiptInput } from '@/utils/useReceipt'
+import { rupees } from '@/utils/money'
 
-export type MembershipSuccessParams = {
-  kind: 'new' | 'renew'
-  clientId: string
-  clientName: string
-  planName: string
-  startDate: string
-  total: number
-  discount: number
-  paid: number
-  method: string
-}
+export type MembershipSuccessParams =
+  | { kind: 'new' | 'renew'; clientId: string; clientName: string; planName: string; startDate: string; total: number; discount: number; paid: number; method: string }
+  // A due collected from an existing client: no plan sold, just the payment and what is left.
+  | { kind: 'payment'; clientId: string; clientName: string; paid: number; method: string; remarks?: string }
 
-const rupees = (value: number) => `₹${Math.round(value).toLocaleString('en-IN')}`
 
-// Shown after adding a client or renewing: what was sold, what is still due, and a button to share the receipt.
-// With WhatsApp on, the client already got the confirmation, so there is nothing to share by hand.
+// Shown after adding a client, renewing or collecting a due: what was sold or paid, what is still due, and a button
+// to share the receipt. With WhatsApp on, a new or renewed client already got the confirmation, so there is nothing to
+// share by hand; a collected due has no WhatsApp message, so it always offers the receipt.
 const MembershipSuccessScreen = ({ route, navigation }: any) => {
   const params = route.params as MembershipSuccessParams
+  const sale = params.kind === 'payment' ? null : params
   const { themed, theme: { colors, spacing } } = useAppTheme()
   const gym = useAppSelector(selectGymInfo)
   const whatsappOn = useWhatsAppOn()
@@ -47,9 +42,11 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
 
   // The membership just sold: the one starting on the chosen day (a renewal may queue after the current one).
   const sold = [client?.upcomingMembership, client?.activeMembership].filter(Boolean)
-  const membership = sold.find((m: any) => isSameDay(new Date(m.startDate), new Date(params.startDate))) ?? (params.kind === 'renew' ? sold[0] : client?.activeMembership)
-  const balance = client?.balance ?? Math.max(0, params.total - params.paid)
-  const showReceipt = !whatsappOn && params.paid > 0
+  const membership = sale
+    ? sold.find((m: any) => isSameDay(new Date(m.startDate), new Date(sale.startDate))) ?? (sale.kind === 'renew' ? sold[0] : client?.activeMembership)
+    : client?.activeMembership
+  const balance = client?.balance ?? (sale ? Math.max(0, sale.total - sale.paid) : 0)
+  const showReceipt = params.paid > 0 && (!sale || !whatsappOn)
   // Memoised so the hidden receipt page is drawn once, not on every render.
   const receipt = useMemo<ReceiptInput>(
     () => ({
@@ -59,9 +56,13 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
         amount: params.paid,
         method: params.method,
         date: new Date(),
-        remarks: params.paid < params.total ? `Partial payment (${rupees(params.paid)} of ${rupees(params.total)})` : params.kind === 'new' ? 'Membership' : 'Membership renewal',
+        remarks: !sale
+          ? (params.kind === 'payment' && params.remarks) || 'Balance payment'
+          : sale.paid < sale.total ? `Partial payment (${rupees(sale.paid)} of ${rupees(sale.total)})` : sale.kind === 'new' ? 'Membership' : 'Membership renewal',
       },
-      membership: { planName: params.planName, startDate: membership?.startDate ?? params.startDate, endDate: membership?.endDate },
+      membership: sale
+        ? { planName: sale.planName, startDate: membership?.startDate ?? sale.startDate, endDate: membership?.endDate }
+        : membership ? { planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate } : null,
     }),
     [gym, client],
   )
@@ -69,14 +70,17 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
   const done = () => navigation.goBack()
   const viewClient = () => navigation.replace('Client Profile', { data: { _id: params.clientId } })
 
-  const rows: [string, string, string?][] = [
-    ['Plan', params.planName],
-    ['Dates', membership?.endDate ? `${format(new Date(membership.startDate), 'd MMM')} – ${format(new Date(membership.endDate), 'd MMM yyyy')}` : format(new Date(params.startDate), 'd MMM yyyy')],
-    ...(params.discount > 0 ? ([['Discount', `− ${rupees(params.discount)}`]] as [string, string][]) : []),
-    ['Total', rupees(params.total)],
-    ['Paid now', params.paid > 0 ? `${rupees(params.paid)} · ${params.method}` : '—'],
-    ...(balance > 0 ? ([['Balance due', rupees(balance), colors.error]] as [string, string, string][]) : []),
-  ]
+  const paidRow: [string, string] = ['Paid now', params.paid > 0 ? `${rupees(params.paid)} · ${params.method}` : '—']
+  const rows: [string, string, string?][] = sale
+    ? [
+        ['Plan', sale.planName],
+        ['Dates', membership?.endDate ? `${format(new Date(membership.startDate), 'd MMM')} – ${format(new Date(membership.endDate), 'd MMM yyyy')}` : format(new Date(sale.startDate), 'd MMM yyyy')],
+        ...(sale.discount > 0 ? ([['Discount', `− ${rupees(sale.discount)}`]] as [string, string][]) : []),
+        ['Total', rupees(sale.total)],
+        paidRow,
+        ...(balance > 0 ? ([['Balance due', rupees(balance), colors.error]] as [string, string, string][]) : []),
+      ]
+    : [paidRow, balance > 0 ? ['Still due', rupees(balance), colors.error] : ['Balance', 'Fully paid', colors.success]]
 
   return (
     <Screen preset="fixed" safeAreaEdges={['top', 'bottom']} contentContainerStyle={{ flex: 1 }}>
@@ -89,7 +93,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
         >
           <Check size={40} color="#FFFFFF" strokeWidth={3} />
         </MotiView>
-        <Text preset="heading" style={$title} text={params.kind === 'new' ? 'Client added' : 'Membership renewed'} />
+        <Text preset="heading" style={$title} text={params.kind === 'new' ? 'Client added' : params.kind === 'renew' ? 'Membership renewed' : 'Payment collected'} />
         <Text style={{ color: colors.textDim, textAlign: 'center', marginTop: 4 }} text={params.clientName} />
 
         <View style={themed($card)}>
@@ -101,7 +105,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
           ))}
         </View>
 
-        {whatsappOn ? (
+        {whatsappOn && sale ? (
           <View style={[themed($note), { backgroundColor: colors.successBackground }]}>
             <MessageCircle size={18} color={colors.success} />
             <Text size="sm" style={{ color: colors.success, flex: 1 }} text={`${params.kind === 'new' ? 'Welcome' : 'Renewal'} message goes to ${params.clientName.split(' ')[0]} on WhatsApp automatically.`} />

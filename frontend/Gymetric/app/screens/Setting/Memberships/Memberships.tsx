@@ -15,6 +15,7 @@ import { useFocusEffect } from '@react-navigation/native'
 import { DEVICE_HEIGHT } from '@/utils/Constants'
 import NoDataFound from '@/components/NoDataFound'
 import { useAppTheme } from '@/theme/context'
+import { rupees } from '@/utils/money'
 
 const Memberships = () => {
     const dispatch = useAppDispatch();
@@ -27,11 +28,11 @@ const Memberships = () => {
             <View style={{ flex: 1, maxWidth: '85%' }}>
                 <Text preset={'formLabel'}>{item.planName}</Text>
                 <View style={{ marginTop: 5, borderRadius: 6, backgroundColor: isDark ? colors.palette.slate800 : colors.palette.slate100, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2 }}>
-                    <Text size='xxs' style={{ color: colors.textDim }}>{item.durationInDays ? `${item.durationInDays} Days` : `${item.durationInMonths} Months`}</Text>
+                    <Text size='xxs' style={{ color: colors.textDim }}>{item.durationInDays ? `${item.durationInDays} day${item.durationInDays === 1 ? '' : 's'}` : `${item.durationInMonths} month${item.durationInMonths === 1 ? '' : 's'}`}{item.active ? '' : ' · Inactive'}</Text>
                 </View>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text preset='formLabel' style={{ color: colors.tint, marginRight: 15 }}>₹{item.price}</Text>
+                <Text preset='formLabel' style={{ color: colors.tint, marginRight: 15 }}>{rupees(item.price)}</Text>
                 <Ionicons name='chevron-forward' size={20} color={colors.tintInactive} />
             </View>
         </Pressable>

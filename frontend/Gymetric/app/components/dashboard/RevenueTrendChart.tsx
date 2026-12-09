@@ -4,6 +4,7 @@ import { BarChart3 } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { Text } from '@/components/Text'
+import { rupeesShort } from '@/utils/money'
 
 interface TrendItem {
   label: string
@@ -93,7 +94,7 @@ export function RevenueTrendChart({ trends }: RevenueTrendChartProps) {
       </View>
       <View style={themed($statsRow)}>
         <View style={themed($statItem)}>
-          <Text style={themed($statValue)} text={`₹${(totalRevenue / 1000).toFixed(1)}K`} />
+          <Text style={themed($statValue)} text={rupeesShort(totalRevenue)} />
           <Text style={themed($statLabel)} text="6M Total" />
         </View>
         <View style={[themed($statItem), themed($statBorder)]}>

@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Platform, ScrollView, StyleSheet, View, ViewStyle } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { Screen } from '@/components/Screen'
@@ -121,7 +122,7 @@ const CreateClient = () => {
                 setIsNoMembershipModalVisible(true)
                 return
             }
-            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ₹${item.price}` }))
+            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }))
             const firstMem = activePlans?.[0]
             setSelectedMembership([firstMem])
             handleForm('amount', firstMem?.price)

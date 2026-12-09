@@ -239,11 +239,11 @@ const ClientsList = ({ route }: any) => {
                 <View style={[themed($emptyIcon), { backgroundColor: colors.primaryBackground }]}>
                   <Users size={32} color={colors.primary} />
                 </View>
-                <Text weight="semiBold" size="md">No members found</Text>
+                <Text weight="semiBold" size="md">No clients found</Text>
                 <Text size="sm" style={{ color: colors.textDim, textAlign: 'center', marginTop: 4 }}>
-                  {searchText ? 'Try a different search term' : selectedFilter !== 'All Clients' || activeFilterCount > 0 ? 'No members match this filter' : 'Add your first gym member to get started'}
+                  {searchText ? 'Try a different search term' : selectedFilter !== 'All Clients' || activeFilterCount > 0 ? 'No clients match this filter' : 'Add your first client to get started'}
                 </Text>
-                {!searchText && selectedFilter === 'All Clients' && activeFilterCount === 0 && (
+                {!searchText && selectedFilter === 'All Clients' && activeFilterCount === 0 && can('clients.create') && (
                   <Button title="Add Client" onPress={() => navigate('Add Client')} style={{ marginTop: spacing.lg, minWidth: 160 }} />
                 )}
               </View>
@@ -252,9 +252,11 @@ const ClientsList = ({ route }: any) => {
         )}
       </View>
 
-      <Pressable style={themed($fab)} onPress={() => navigate('Add Client')}>
-        <Plus size={26} color={colors.background} />
-      </Pressable>
+      {can('clients.create') ? (
+        <Pressable style={themed($fab)} onPress={() => navigate('Add Client')} accessibilityLabel="Add client">
+          <Plus size={26} color={colors.background} />
+        </Pressable>
+      ) : null}
 
       <CollectPaymentModal
         visible={collectOpen}

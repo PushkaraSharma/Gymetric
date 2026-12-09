@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Platform, Pressable, ScrollView, View, Linking, ViewStyle, Alert, StyleSheet } from 'react-native'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Screen } from '@/components/Screen'
@@ -57,7 +58,7 @@ const ClientDetails = ({ route }: any) => {
     const { theme: { colors }, themed, isDark } = useAppTheme()
 
     const [client, setClient] = useState<{ [key: string]: any } | null>(null)
-    const [membershipDays, setMembershipDays] = useState<{ total: number, remain: number, used: number, progress: number, endDate: string }>({ total: 0, remain: 0, used: 0, progress: 0, endDate: '-' })
+    const [membershipDays, setMembershipDays] = useState<{ total: number, remain: number, used: number, progress: number, endDate: string, leftLabel: string, started: boolean }>({ total: 0, remain: 0, used: 0, progress: 0, endDate: '-', leftLabel: '', started: true })
     const [isLoading, setIsLoading] = useState(true)
     const [showDeleteModal, setShowDeleteModal] = useState(false)
     const [showPause, setShowPause] = useState(false)
@@ -103,7 +104,11 @@ const ClientDetails = ({ route }: any) => {
             used = Math.min(total, Math.max(0, differenceInCalendarDays(today, start) + 1))
         }
         const progress = total > 0 ? used / total : 0
-        setMembershipDays({ total, remain, used, progress: Math.min(Math.max(progress, 0), 1), endDate: formatDate(end, 'dd MMM yyyy') })
+        const leftLabel = today < start ? `Starts ${formatDate(start, 'd MMM')}`
+            : today > end ? 'Ended'
+            : remain === 0 ? 'Ends today'
+            : `${remain} day${remain === 1 ? '' : 's'} left`
+        setMembershipDays({ total, remain, used, progress: Math.min(Math.max(progress, 0), 1), endDate: formatDate(end, 'dd MMM yyyy'), leftLabel, started: today >= start })
     }
 
     const clientInfo = async () => {
@@ -182,10 +187,11 @@ const ClientDetails = ({ route }: any) => {
     const membershipStatusLabel = useMemo(() => {
         const status = client?.membershipStatus ?? ''
         const cap = status ? status.charAt(0).toUpperCase() + status.slice(1) : '—'
-        if (membershipDays.remain > 0) return `${cap} · ${membershipDays.remain} days left`
+        const left = membershipDays.leftLabel
+        if (status !== 'expired' && left && left !== 'Ended') return `${cap} · ${left.charAt(0).toLowerCase()}${left.slice(1)}`
         if (displayMembership) return status === 'expired' ? 'Expired' : cap
         return cap
-    }, [client?.membershipStatus, membershipDays.remain, displayMembership])
+    }, [client?.membershipStatus, membershipDays.leftLabel, displayMembership])
 
     const pastMemberships = useMemo(() =>
         client?.membershipHistory?.filter((m: any) =>
@@ -330,14 +336,14 @@ const ClientDetails = ({ route }: any) => {
                             <View style={themed($statBox)}>
                                 <Text size="xxs" style={{ color: colors.textDim }}>Balance Due</Text>
                                 <Text weight="bold" size="sm" style={{ color: (client?.balance ?? 0) > 0 ? colors.error : colors.text, marginTop: 2 }}>
-                                    ₹{client?.balance ?? 0}
+                                    {rupees(client?.balance ?? 0)}
                                 </Text>
                             </View>
                             <View style={themed($statDivider)} />
                             <View style={themed($statBox)}>
                                 <Text size="xxs" style={{ color: colors.textDim }}>Total Paid</Text>
                                 <Text weight="bold" size="sm" style={{ marginTop: 2 }}>
-                                    ₹{totalPaid}
+                                    {rupees(totalPaid)}
                                 </Text>
                             </View>
                             <View style={themed($statDivider)} />
@@ -385,9 +391,10 @@ const ClientDetails = ({ route }: any) => {
                             <Pressable
                                 style={themed($actionChip)}
                                 onPress={() => client?.upcomingMembership
-                                    ? Toast.show({ type: 'error', text1: 'Already has upcoming plan' })
-                                    : navigate('Renew Membership', { client })}
-                                disabled={membershipDays?.used === 0 && !!client?.activeMembership}
+                                    ? Toast.show({ type: 'info', text1: 'Already has an upcoming plan' })
+                                    : client?.activeMembership && !membershipDays.started
+                                        ? Toast.show({ type: 'info', text1: "Current plan hasn't started yet" })
+                                        : navigate('Renew Membership', { client })}
                             >
                                 <RefreshCw size={16} color={colors.primary} />
                                 <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Renew</Text>
@@ -425,18 +432,20 @@ const ClientDetails = ({ route }: any) => {
                     <Pressable style={[themed($balanceAlert), { marginHorizontal: spacing.md, marginBottom: spacing.md }]} onPress={() => setShowCollectModal(true)} disabled={!can('clients.collect')}>
                         <View style={{ flex: 1 }}>
                             <Text size="xs" style={{ color: colors.error }}>Outstanding balance</Text>
-                            <Text weight="bold" size="sm" style={{ color: colors.error }}>₹{client.balance}</Text>
+                            <Text weight="bold" size="sm" style={{ color: colors.error }}>{rupees(client.balance)}</Text>
                         </View>
-                        <View style={[themed($collectChip), { backgroundColor: colors.error }]}>
-                            <Text weight="semiBold" size="sm" style={{ color: colors.background }}>Collect</Text>
-                        </View>
+                        {can('clients.collect') ? (
+                            <View style={[themed($collectChip), { backgroundColor: colors.error }]}>
+                                <Text weight="semiBold" size="sm" style={{ color: colors.background }}>Collect</Text>
+                            </View>
+                        ) : null}
                     </Pressable>
                 )}
 
                 {client?.role === 'dependent' && client?.activeMembership?.primaryMemberId?.balance > 0 && (
                     <View style={[themed($infoBanner), { marginHorizontal: spacing.md, marginBottom: spacing.md }]}>
                         <Text size="xs" style={{ color: colors.textDim }}>
-                            Paid by {client.activeMembership.primaryMemberId.name} — Balance ₹{client.activeMembership.primaryMemberId.balance}
+                            Paid by {client.activeMembership.primaryMemberId.name} — Balance {rupees(client.activeMembership.primaryMemberId.balance)}
                         </Text>
                     </View>
                 )}
@@ -472,7 +481,7 @@ const ClientDetails = ({ route }: any) => {
                             )}
                             <Text size="sm" style={{ color: colors.textDim, marginTop: spacing.xs, fontSize: 14 }}>
                                 {formatDate(displayMembership.startDate, 'd MMM yyyy')} – {formatDate(displayMembership.endDate, 'd MMM yyyy')}
-                                {displayMembership.totalAmount != null ? ` · ₹${displayMembership.totalAmount}` : ''}
+                                {displayMembership.totalAmount != null ? ` · ${rupees(displayMembership.totalAmount)}` : ''}
                             </Text>
                             <View style={themed($progressTrack)}>
                                 <View style={[themed($progressFill), {
@@ -481,8 +490,8 @@ const ClientDetails = ({ route }: any) => {
                                 }]} />
                             </View>
                             <View style={[$styles.flexRow, { marginTop: spacing.xs }]}>
-                                <Text size="xxs" style={{ color: colors.textDim }}>{membershipDays.used} days used</Text>
-                                <Text size="xxs" style={{ color: colors.textDim, marginLeft: 'auto' }}>{membershipDays.remain} days left</Text>
+                                <Text size="xxs" style={{ color: colors.textDim }}>{membershipDays.used} day{membershipDays.used === 1 ? '' : 's'} used</Text>
+                                <Text size="xxs" style={{ color: colors.textDim, marginLeft: 'auto' }}>{membershipDays.leftLabel}</Text>
                             </View>
                         </LinearGradient>
                     ) : (
@@ -539,7 +548,7 @@ const ClientDetails = ({ route }: any) => {
                                                 {isPartial ? ' · Partial' : ''}
                                             </Text>
                                         </View>
-                                        <Text weight="semiBold">₹{payment?.amount}</Text>
+                                        <Text weight="semiBold">{rupees(payment?.amount)}</Text>
                                         {canFixPayments ? <ChevronRight size={16} color={colors.textDim} style={{ marginLeft: 4 }} /> : null}
                                     </Pressable>
                                 )
@@ -620,7 +629,7 @@ const ClientDetails = ({ route }: any) => {
                                     </View>
                                     <View style={{ alignItems: 'flex-end' }}>
                                         <Text size="xxs" style={{ textTransform: 'capitalize', color: colors.textDim }}>{h.status}</Text>
-                                        <Text weight="medium" size="sm">₹{h.totalAmount}</Text>
+                                        <Text weight="medium" size="sm">{rupees(h.totalAmount)}</Text>
                                     </View>
                                 </View>
                             )) : (

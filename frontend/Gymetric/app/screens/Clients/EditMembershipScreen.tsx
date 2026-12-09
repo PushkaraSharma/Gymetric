@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import React, { useEffect, useState } from 'react'
 import { ScrollView, View, TextInput, ViewStyle } from 'react-native'
 import { Screen } from '@/components/Screen'
@@ -33,7 +34,7 @@ const EditMembershipScreen = ({ route }: any) => {
     useEffect(() => {
         api.allMemberships().then((res) => {
             if (res.kind === 'ok') {
-                const opts = res.data.filter((m: any) => m.active).map((m: any) => ({ ...m, label: `${m.planName} - ₹${m.price}` }))
+                const opts = res.data.filter((m: any) => m.active).map((m: any) => ({ ...m, label: `${m.planName} - ${rupees(m.price)}` }))
                 setMemberships(opts)
                 const current = opts.find((m: any) => m._id === membership.planId)
                 if (current) setSelectedPlan([current])

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View, ViewStyle, TextStyle } from 'react-native'
 import DateTimePickerModal from 'react-native-modal-datetime-picker'
 import Toast from 'react-native-toast-message'
@@ -15,17 +15,19 @@ import { useAppSelector } from '@/redux/Hooks'
 import { selectGymInfo } from '@/redux/state/GymStates'
 import { isoDay } from '@/utils/time'
 import { Report, formatCell, shareReportCsv, shareReportPdf, summaryText } from '@/utils/reportExport'
-import { useFeature } from '@/utils/permissions'
+import { Feature, useFeature, useFeatures } from '@/utils/permissions'
 import { showPremium } from '@/utils/premium'
 import { PlanChip } from '@/components/premium/PlanChip'
 
-const KINDS = [
+// Staff punches need staff logins (Pro) and check-ins come from the entrance reader (Max), so on a plan
+// without them those reports would always be empty: they show the plan tag and open the upgrade sheet.
+const KINDS: readonly { key: 'daybook' | 'joiners-expiries' | 'freezes' | 'staff-attendance' | 'checkins'; label: string; feature?: Feature }[] = [
   { key: 'daybook', label: 'Day book' },
   { key: 'joiners-expiries', label: 'Joiners & expiries' },
   { key: 'freezes', label: 'Freezes' },
-  { key: 'staff-attendance', label: 'Staff attendance' },
-  { key: 'checkins', label: 'Check-ins' },
-] as const
+  { key: 'staff-attendance', label: 'Staff attendance', feature: 'staff' },
+  { key: 'checkins', label: 'Check-ins', feature: 'biometric' },
+]
 
 type Preset = 'today' | 'week' | 'month' | 'lastMonth' | 'custom'
 const PRESETS: { key: Preset; label: string }[] = [
@@ -62,16 +64,29 @@ const ReportsScreen = () => {
   const [picking, setPicking] = useState<'from' | 'to' | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const latest = useRef(0)
   const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null)
   // Viewing any dates is free; PDF/CSV download is part of the paid plans.
   const hasReports = useFeature('reports')
+  const hasFeature = useFeatures()
 
   const load = useCallback(async () => {
+    // Only the newest request may fill the screen, so a slow earlier one can't overwrite it.
+    const id = ++latest.current
     setLoading(true)
+    setFailed(false)
     const response = await api.report(kind, isoDay(range.from), isoDay(range.to))
+    if (id !== latest.current) return
     setLoading(false)
-    setReport(response.kind === 'ok' ? response.data : null)
+    if (response.kind === 'ok') setReport(response.data)
+    else { setReport(null); setFailed(true) }
   }, [kind, range])
+
+  const chooseKind = (item: (typeof KINDS)[number]) => {
+    if (item.feature && !hasFeature(item.feature)) return showPremium(item.feature, `reports_${item.key}`)
+    if (item.key !== kind) { setReport(null); setKind(item.key) }
+  }
 
   useEffect(() => { load() }, [load])
 
@@ -120,8 +135,9 @@ const ReportsScreen = () => {
         <View style={themed($controls)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: spacing.md }}>
             {KINDS.map((item) => (
-              <Pressable key={item.key} onPress={() => setKind(item.key)} style={[themed($chip), kind === item.key && themed($chipActive)]}>
+              <Pressable key={item.key} onPress={() => chooseKind(item)} style={[themed($chip), kind === item.key && themed($chipActive), { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
                 <Text size="xs" weight="semiBold" style={{ color: kind === item.key ? colors.white : colors.text }} text={item.label} />
+                {item.feature && !hasFeature(item.feature) ? <PlanChip feature={item.feature} /> : null}
               </Pressable>
             ))}
           </ScrollView>
@@ -141,6 +157,11 @@ const ReportsScreen = () => {
         <View style={{ paddingHorizontal: spacing.md }}>
           {loading && !report ? (
             <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
+          ) : failed ? (
+            <View style={{ alignItems: 'center', marginTop: spacing.xl, gap: spacing.sm }}>
+              <Text size="sm" style={{ color: colors.textDim, textAlign: 'center' }} text="Couldn't load this report. Check your internet and try again." />
+              <Button title="Try again" variant="outline" onPress={load} />
+            </View>
           ) : report ? (
             <>
               <View style={$summaryGrid}>

@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Pressable, TextInput, View, ViewStyle } from 'react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
@@ -80,17 +81,17 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                 )}
                 <View style={themed($summaryRow)}>
                     <Text size="sm" style={{ color: colors.textDim }}>Plan price</Text>
-                    <Text weight="medium" size="sm">₹{price}</Text>
+                    <Text weight="medium" size="sm">{rupees(price)}</Text>
                 </View>
                 {discount > 0 && (
                     <View style={themed($summaryRow)}>
                         <Text size="sm" style={{ color: colors.success }}>Discount</Text>
-                        <Text weight="medium" size="sm" style={{ color: colors.success }}>− ₹{discount}</Text>
+                        <Text weight="medium" size="sm" style={{ color: colors.success }}>− {rupees(discount)}</Text>
                     </View>
                 )}
                 <View style={[themed($summaryRow), { borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.sm, marginTop: spacing.xs }]}>
                     <Text weight="semiBold">Total payable</Text>
-                    <Text weight="bold" size="lg">₹{form.amount || 0}</Text>
+                    <Text weight="bold" size="lg">{rupees(form.amount || 0)}</Text>
                 </View>
             </View>
 
@@ -135,7 +136,7 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                     <View style={[themed($hint), { backgroundColor: colors.errorBackground }]}>
                         <AlertCircle size={14} color={colors.error} />
                         <Text size="xs" style={{ color: colors.error, marginLeft: 6, flex: 1 }}>
-                            ₹{balanceDue} will be added to the client's balance
+                            {rupees(balanceDue)} will be added to the client's balance
                         </Text>
                     </View>
                 ) : (form.amountReceived || 0) > 0 ? (

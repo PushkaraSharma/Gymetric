@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import React, { JSX } from 'react'
 import { Pressable, View, ViewStyle, TextStyle } from 'react-native'
 import { MotiView } from 'moti'
@@ -78,7 +79,7 @@ export const ActivityCard = React.memo(({ item }: { item: ActivityItem }) => {
           </View>
           <Text style={themed($activityDesc)} numberOfLines={1} text={item?.description ?? ''} />
           {item?.amount ? (
-            <Text style={themed($activityAmount)} text={`₹${item.amount}`} />
+            <Text style={themed($activityAmount)} text={rupees(item.amount)} />
           ) : null}
         </View>
       </Pressable>

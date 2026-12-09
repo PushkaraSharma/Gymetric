@@ -300,7 +300,7 @@ const Home = () => {
                 <ActionAlertCard
                   label="OUTSTANDING"
                   title={`₹${Number(summary?.totalOutstanding ?? 0).toLocaleString('en-IN')}`}
-                  description={`from ${summary?.clientsWithBalance} client${summary?.clientsWithBalance === 1 ? '' : 's'} with pending dues`}
+                  description={`from ${summary?.clientsWithBalance ?? 0} client${summary?.clientsWithBalance === 1 ? '' : 's'} with pending dues`}
                   primaryAction="View Balances"
                   onPrimaryPress={() => navigateToMembers('Has Balance')}
                   variant="warning"

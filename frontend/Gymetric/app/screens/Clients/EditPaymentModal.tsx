@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import React, { useEffect, useState } from 'react'
 import { Keyboard, Modal, Pressable, TextInput, TouchableWithoutFeedback, View, ViewStyle } from 'react-native'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
@@ -77,11 +78,11 @@ const EditPaymentModal = ({ visible, onClose, clientId, payment, canEdit, canDel
             <View style={themed($container)}>
               <Text preset="subheading" weight="bold" text={confirmDelete ? 'Delete this payment?' : 'Payment'} />
               <Text style={{ color: colors.textDim, marginVertical: spacing.xs }}>
-                {`₹${payment.amount} · ${payment.method ?? ''}${payment.date ? ` · ${format(new Date(payment.date), 'dd MMM yyyy')}` : ''}`}
+                {`${rupees(payment.amount)} · ${payment.method ?? ''}${payment.date ? ` · ${format(new Date(payment.date), 'dd MMM yyyy')}` : ''}`}
               </Text>
 
               {confirmDelete ? (
-                <Text size="sm" style={{ marginBottom: spacing.md }} text={`₹${payment.amount} goes back on the client's balance. This can't be undone.`} />
+                <Text size="sm" style={{ marginBottom: spacing.md }} text={`${rupees(payment.amount)} goes back on the client's balance. This can't be undone.`} />
               ) : canEdit ? (
                 <>
                   <TextInput placeholder="Amount" keyboardType="number-pad" value={amount} onChangeText={setAmount} style={input} placeholderTextColor={colors.textDim} accessibilityLabel="Amount" />

@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Pressable, View, ViewStyle } from 'react-native'
 import React, { FC, Dispatch, SetStateAction, useRef, useCallback } from 'react'
 import { BottomSheetModal, BottomSheetBackdrop, BottomSheetFlatList } from '@gorhom/bottom-sheet'
@@ -125,7 +126,7 @@ const SelectMembership: FC<Props> = ({
                 <View style={{ alignItems: 'center', flexDirection: 'row', gap: spacing.xs }}>
                     {selected && (
                         <Text weight="bold" size="lg" style={{ color: colors.primary }}>
-                            ₹{selected.price}
+                            {rupees(selected.price)}
                         </Text>
                     )}
                     <Ionicons name="chevron-down" size={20} color={colors.textDim} />
@@ -177,7 +178,7 @@ const SelectMembership: FC<Props> = ({
                                     <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{getDuration(plan)} · {planTypeLabel(plan.planType)}</Text>
                                 </View>
                                 <View style={{ alignItems: 'flex-end' }}>
-                                    <Text weight="bold" size="lg" style={{ color: colors.text }}>₹{plan.price}</Text>
+                                    <Text weight="bold" size="lg" style={{ color: colors.text }}>{rupees(plan.price)}</Text>
                                     {isSelected && (
                                         <View style={[themed($check), { backgroundColor: colors.primary }]}>
                                             <Check size={14} color={colors.background} />

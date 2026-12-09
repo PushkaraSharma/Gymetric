@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { Screen } from '@/components/Screen';
@@ -121,7 +122,7 @@ const RenewMembership = ({ route }: any) => {
     const getMemberships = async () => {
         const response = await api.allMemberships();
         if (response.kind === 'ok') {
-            const memberships = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ₹${item.price}` }));
+            const memberships = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }));
             const defaultMem = memberships.find((item: any) => item._id === client?.activeMembership?.planId) ?? memberships?.[0];
             setSelectedMembership([defaultMem]);
             handleForm('amount', defaultMem?.price);
