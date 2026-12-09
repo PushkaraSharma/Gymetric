@@ -7,7 +7,7 @@ import { branches, roles, staff, staffAttendance, users } from "../db/schema.js"
 import { addUtcDays, getISTMidnightToday, getNowIST, parseToISTMidnight } from "../utils/timeUtils.js";
 import { normalizePhone, parseShifts, parseWeekOffs } from "../utils/roles.js";
 import { legacyRoleFor } from "../utils/permissions.js";
-import { can, forbid, invalidateAccess } from "../services/access.js";
+import { accessOf, can, forbid, invalidateAccess } from "../services/access.js";
 import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
 
 type Session = { userId: string; gymId: string; role?: string };
@@ -53,10 +53,19 @@ const findStaff = async (branchId: string, id: string) => {
     return row ?? null;
 };
 
+// A staff manager only hands out, or manages people holding, access they have themselves.
+// Without this, someone with just "staff.manage" could give themselves Manager or reset a Manager's password.
+const withinReach = (request: FastifyRequest, permissions: string[] | null | undefined) => {
+    const mine = accessOf(request)?.permissions ?? [];
+    return (permissions ?? []).every((p) => (mine as string[]).includes(p));
+};
+
+const OUT_OF_REACH = "You can't give or manage a role with more access than your own";
+
 // Staff can be given any role of this gym except Owner.
 const assignableRole = async (branchId: string, roleId: unknown) => {
     if (typeof roleId !== "string" || !roleId) return null;
-    const [role] = await db.select({ id: roles.id, key: roles.key, name: roles.name }).from(roles)
+    const [role] = await db.select({ id: roles.id, key: roles.key, name: roles.name, permissions: roles.permissions }).from(roles)
         .where(and(eq(roles.id, roleId), eq(roles.branchId, branchId))).limit(1);
     if (!role || role.key === "owner") return null;
     return role;
@@ -105,6 +114,7 @@ export const createStaff = async (request: FastifyRequest, reply: FastifyReply) 
     if (password && password.length < 6) return deny(reply, 400, "Password must be at least 6 characters");
     const role = await assignableRole(gymId, body.roleId);
     if (!role) return deny(reply, 400, "Choose a role");
+    if (!withinReach(request, role.permissions)) return deny(reply, 403, OUT_OF_REACH);
     if (!shifts || !weekOffs) return deny(reply, 400, "Check the shift times and week offs");
 
     const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.phoneNumber, phone)).limit(1);
@@ -146,6 +156,9 @@ export const updateStaff = async (request: FastifyRequest, reply: FastifyReply) 
     const { id } = request.params as { id: string };
     const existing = await findStaff(gymId, id);
     if (!existing) return deny(reply, 404, "Staff member not found");
+    const [current] = await db.select({ permissions: roles.permissions }).from(users)
+        .leftJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, existing.userId)).limit(1);
+    if (!withinReach(request, current?.permissions)) return deny(reply, 403, OUT_OF_REACH);
 
     const body = (request.body ?? {}) as Record<string, unknown>;
     const name = body.name === undefined ? existing.name : String(body.name).trim();
@@ -161,6 +174,7 @@ export const updateStaff = async (request: FastifyRequest, reply: FastifyReply) 
     if (password && password.length < 6) return deny(reply, 400, "Password must be at least 6 characters");
     const role = body.roleId === undefined ? undefined : await assignableRole(gymId, body.roleId);
     if (role === null) return deny(reply, 400, "Choose a role");
+    if (role && !withinReach(request, role.permissions)) return deny(reply, 403, OUT_OF_REACH);
 
     if (phone !== existing.phone) {
         const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.phoneNumber, phone)).limit(1);

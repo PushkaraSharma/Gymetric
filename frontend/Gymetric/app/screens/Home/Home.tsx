@@ -80,6 +80,8 @@ const Home = () => {
   const isOwner = viewer.roleKey === 'owner'
   const canRevenue = can('dashboard.revenue')
   const canClients = can('clients.view')
+  // The WhatsApp report lists clients' numbers; it is for the people the WhatsApp tab shows it to.
+  const canWhatsappReport = hasWhatsapp && (can('whatsapp.chat') || can('whatsapp.settings'))
   const [whatsappSummary, setWhatsappSummary] = useState<any>(null)
   const [hasMembershipPlans, setHasMembershipPlans] = useState(false)
   const [isLoading, setIsLoading] = useState(!cachedSummary)
@@ -108,7 +110,7 @@ const Home = () => {
     const [dashboardRes, membershipsRes, waSummaryRes] = await Promise.all([
       api.dashboardAPI(),
       api.allMemberships(),
-      hasWhatsapp ? api.getWhatsappSummary() : Promise.resolve(null),
+      canWhatsappReport ? api.getWhatsappSummary() : Promise.resolve(null),
     ])
 
     if (dashboardRes.kind === 'ok') {
@@ -141,7 +143,7 @@ const Home = () => {
 
     if (isRefresh) setRefreshing(false)
     else setIsLoading(false)
-  }, [dispatch, gymInfo?._id, hasWhatsapp, isDark, isOwner])
+  }, [dispatch, gymInfo?._id, hasWhatsapp, canWhatsappReport, isDark, isOwner])
 
   const onRefresh = useCallback(() => { loadData(true) }, [loadData])
 
@@ -270,9 +272,9 @@ const Home = () => {
                   title={String(summary?.expiringIn7Days)}
                   description={`client${summary?.expiringIn7Days === 1 ? "" : "s"} expiring in the next 7 days`}
                   primaryAction="View Clients"
-                  secondaryAction={hasWhatsapp ? 'Reminders' : undefined}
+                  secondaryAction={canWhatsappReport ? 'Reminders' : undefined}
                   onPrimaryPress={() => navigateToMembers('Expiring Soon')}
-                  onSecondaryPress={hasWhatsapp ? () => navigate('WhatsApp Messages') : undefined}
+                  onSecondaryPress={canWhatsappReport ? () => navigate('WhatsApp Messages') : undefined}
                   variant="warning"
                 />
               )}
@@ -334,7 +336,7 @@ const Home = () => {
               ) : null}
               </>)}
 
-              {hasWhatsapp && (
+              {canWhatsappReport && (
                 <WhatsAppWidget
                   today={whatsappSummary?.today}
                   last7Days={whatsappSummary?.last7Days}
