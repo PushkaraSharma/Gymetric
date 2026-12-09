@@ -94,7 +94,7 @@ export function RevenueCard({ value, trend, retentionRate, avgRevenuePerMember, 
               {avgRevenuePerMember !== undefined && (
                 <View style={[themed($statItem)]}>
                   <View style={$statHeader}>
-                    <Text style={themed($statValue)} text={`₹${avgRevenuePerMember}`} />
+                    <Text style={themed($statValue)} text={`₹${Math.round(avgRevenuePerMember).toLocaleString('en-IN')}`} />
                     <Pressable
                       onPress={(e) => { e.stopPropagation?.(); setTooltipVisible('avgMember') }}
                       style={{ marginLeft: 4 }}

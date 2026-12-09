@@ -299,8 +299,8 @@ const Home = () => {
               {canClients && can('clients.collect') && (summary?.totalOutstanding ?? 0) > 0 && (
                 <ActionAlertCard
                   label="OUTSTANDING"
-                  title={`₹${summary?.totalOutstanding}`}
-                  description={`from ${summary?.clientsWithBalance} client(s) with pending dues`}
+                  title={`₹${Number(summary?.totalOutstanding ?? 0).toLocaleString('en-IN')}`}
+                  description={`from ${summary?.clientsWithBalance} client${summary?.clientsWithBalance === 1 ? '' : 's'} with pending dues`}
                   primaryAction="View Balances"
                   onPrimaryPress={() => navigateToMembers('Has Balance')}
                   variant="warning"

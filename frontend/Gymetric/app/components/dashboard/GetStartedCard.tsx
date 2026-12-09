@@ -18,6 +18,7 @@ interface GetStartedCardProps {
 }
 
 // Saved per gym, so closing it on one gym doesn't hide it for a new gym on the same phone.
+const ESTABLISHED_CLIENTS = 5
 const dismissKey = (gymId?: string) => `@get_started_dismissed:${gymId ?? ''}`
 
 export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLogo }: GetStartedCardProps) {
@@ -73,7 +74,9 @@ export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLog
   const completedCount = steps.filter(s => s.completed).length
   const allDone = completedCount === steps.length
 
-  if ((dismissed && dismissible) || allDone) return null
+  // An established gym isn't new: the logo step alone shouldn't bring the setup card back for it.
+  const established = totalClients >= ESTABLISHED_CLIENTS
+  if ((dismissed && dismissible) || allDone || established) return null
 
   const handleDismiss = () => {
     storage.set(dismissKey(gymId), 'true')
