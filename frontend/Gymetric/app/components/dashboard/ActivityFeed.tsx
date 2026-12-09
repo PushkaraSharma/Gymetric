@@ -2,7 +2,7 @@ import { rupees } from '@/utils/money'
 import React, { JSX } from 'react'
 import { Pressable, View, ViewStyle, TextStyle } from 'react-native'
 import { MotiView } from 'moti'
-import { formatDistanceToNow } from 'date-fns'
+import { differenceInMinutes, format } from 'date-fns'
 import {
   UserPlus,
   RefreshCw,
@@ -14,6 +14,17 @@ import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { Text } from '@/components/Text'
 import { navigate } from '@/navigators/navigationUtilities'
+
+/** Compact "time ago" for the right column: Just now, 12m ago, 3h ago, 5d ago, then 21 Nov. */
+const shortAgo = (date?: string) => {
+  const when = date ? new Date(date) : new Date()
+  const mins = Math.max(0, differenceInMinutes(new Date(), when))
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  if (mins < 60 * 24) return `${Math.floor(mins / 60)}h ago`
+  if (mins < 60 * 24 * 7) return `${Math.floor(mins / (60 * 24))}d ago`
+  return format(when, 'd MMM')
+}
 
 export interface ActivityItem {
   _id?: string
@@ -78,15 +89,15 @@ export const ActivityCard = React.memo(({ item, grouped, showDivider }: Activity
           {ActivityIcons[item?.type ?? ''] || <ActivityIconLucide size={18} color={colors.primary} />}
         </View>
         <View style={$activityContent}>
-          <View style={$activityTopRow}>
-            <Text style={themed($activityTitle)} numberOfLines={1} text={item?.title ?? ''} />
-            {item?.amount ? <Text style={themed($activityAmount)} text={rupees(item.amount)} /> : null}
-          </View>
+          <Text style={themed($activityTitle)} numberOfLines={1} text={item?.title ?? ''} />
+          <Text style={themed($activityDesc)} numberOfLines={1} text={item?.description ?? ''} />
+        </View>
+        <View style={$activityMeta}>
           <Text
-            style={themed($activityDesc)}
-            numberOfLines={1}
-            text={[item?.description, formatDistanceToNow(new Date(item?.date || new Date()), { addSuffix: true })].filter(Boolean).join(' · ')}
+            style={themed($activityTime)}
+            text={shortAgo(item?.date)}
           />
+          {item?.amount ? <Text style={themed($activityAmount)} text={rupees(item.amount)} /> : null}
         </View>
       </Pressable>
     </MotiView>
@@ -129,7 +140,8 @@ const $activityIconWrapper: ThemedStyle<ViewStyle> = ({ colors }) => ({
   alignItems: 'center', justifyContent: 'center', marginRight: 12,
 })
 const $activityContent: ViewStyle = { flex: 1 }
-const $activityTopRow: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 8 }
-const $activityTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({ flex: 1, fontWeight: typography.semiBold, fontSize: 14, lineHeight: 19, color: colors.text })
+const $activityMeta: ViewStyle = { alignItems: 'flex-end', marginLeft: 8 }
+const $activityTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({ fontWeight: typography.semiBold, fontSize: 14, lineHeight: 19, color: colors.text })
+const $activityTime: ThemedStyle<TextStyle> = ({ colors }) => ({ fontSize: 11, lineHeight: 16, color: colors.textDim })
 const $activityDesc: ThemedStyle<TextStyle> = ({ colors }) => ({ fontSize: 12, lineHeight: 16, color: colors.textDim })
 const $activityAmount: ThemedStyle<TextStyle> = ({ colors, typography }) => ({ fontSize: 14, lineHeight: 19, fontWeight: typography.bold, color: colors.text })

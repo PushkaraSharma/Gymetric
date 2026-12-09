@@ -92,7 +92,7 @@ const ReportDetailScreen = ({ route }: any) => {
 
   const menuButton = (
     <Pressable onPress={() => sheetRef.current?.present()} hitSlop={12} style={{ paddingHorizontal: spacing.md }} accessibilityLabel="Download options" disabled={exporting}>
-      {exporting ? <ActivityIndicator color={colors.white} /> : <EllipsisVertical size={22} color={colors.white} />}
+      {exporting ? <ActivityIndicator color={colors.primary} /> : <EllipsisVertical size={22} color={colors.text} />}
     </Pressable>
   )
 
@@ -102,8 +102,8 @@ const ReportDetailScreen = ({ route }: any) => {
   ]
 
   return (
-    <Screen preset="fixed" safeAreaEdges={['bottom']} systemBarStyle="light" contentContainerStyle={{ flex: 1 }}>
-      <Header title={title} leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.primary} foregroundColor={colors.white} safeAreaTop RightActionComponent={menuButton} />
+    <Screen preset="fixed" safeAreaEdges={['bottom']} contentContainerStyle={{ flex: 1 }}>
+      <Header title={title} leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop RightActionComponent={menuButton} />
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}>
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
           {(['from', 'to'] as const).map((end) => (
@@ -133,7 +133,7 @@ const ReportDetailScreen = ({ route }: any) => {
                 <View style={themed($table)}>
                   <View style={themed($headRow)}>
                     {report.columns.map((column) => (
-                      <Text key={column.key} size="xxs" weight="semiBold" style={[$cell(column.type), { color: colors.textDim }]} text={column.label.toUpperCase()} />
+                      <Text key={column.key} size="xxs" weight="semiBold" style={[$cell(column.type), { color: colors.white }]} text={column.label.toUpperCase()} />
                     ))}
                   </View>
                   {report.rows.slice(0, MAX_ROWS).map((row, index) => (
@@ -218,9 +218,7 @@ const $table: ThemedStyle<ViewStyle> = ({ colors }) => ({
 const $headRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
   flexDirection: 'row',
   paddingVertical: 8,
-  backgroundColor: colors.background,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.border,
+  backgroundColor: colors.primary,
 })
 
 const $bodyRow: ViewStyle = { flexDirection: 'row', paddingVertical: 8 }
