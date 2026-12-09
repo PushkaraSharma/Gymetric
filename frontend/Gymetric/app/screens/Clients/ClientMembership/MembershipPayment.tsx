@@ -100,17 +100,20 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                         <Text size="xs" weight="semiBold" style={{ color: colors.textDim }}>DISCOUNT</Text>
                         <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }}>Up to the plan price</Text>
                     </View>
-                    <Text size="lg" weight="bold" style={{ marginRight: 2, color: colors.textDim }}>₹</Text>
-                    <TextInput
-                        keyboardType="number-pad"
-                        value={discount ? String(discount) : ''}
-                        placeholder="0"
-                        placeholderTextColor={colors.textDim}
-                        onChangeText={(val) => setDiscount(Number(val.replace(/\D/g, '')) || 0)}
-                        returnKeyType="done"
-                        accessibilityLabel="Discount"
-                        style={{ fontSize: 22, fontWeight: '700', color: colors.text, minWidth: 64 }}
-                    />
+                    {/* ₹ sits inside the box, right next to the amount. */}
+                    <View style={[$discountBox, { borderColor: discount ? colors.primary : colors.border }]}>
+                        <Text weight="bold" style={{ color: colors.textDim, fontSize: 20 }}>₹</Text>
+                        <TextInput
+                            keyboardType="number-pad"
+                            value={discount ? String(discount) : ''}
+                            placeholder="0"
+                            placeholderTextColor={colors.textDim}
+                            onChangeText={(val) => setDiscount(Number(val.replace(/\D/g, '')) || 0)}
+                            returnKeyType="done"
+                            accessibilityLabel="Discount"
+                            style={{ fontSize: 20, fontWeight: '700', color: colors.text, minWidth: 48, marginLeft: 4, paddingVertical: 0 }}
+                        />
+                    </View>
                 </View>
             ) : null}
 
@@ -251,3 +254,12 @@ const $footerNote: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 })
 
 const $inlineCard: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 8 }
+
+const $discountBox: ViewStyle = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 48,
+}
