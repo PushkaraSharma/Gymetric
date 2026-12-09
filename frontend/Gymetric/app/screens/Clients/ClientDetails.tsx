@@ -5,7 +5,7 @@ import { Screen } from '@/components/Screen'
 import { $styles } from '@/theme/styles'
 import { useAppTheme } from '@/theme/context'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
-import { Ionicons, MaterialIcons } from '@expo/vector-icons'
+import { Ionicons } from '@expo/vector-icons'
 import { api } from '@/services/Api'
 import { Text } from '@/components/Text'
 import { differenceInCalendarDays, formatDate, startOfDay, parseISO } from 'date-fns'
@@ -19,7 +19,8 @@ import CollectPaymentModal from './CollectPaymentModal'
 import { ThemedStyle } from '@/theme/types'
 import { spacing } from '@/theme/spacing'
 import {
-    Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight
+    Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight, Wallet, MoreHorizontal, EllipsisVertical, Trash2,
+    type LucideIcon,
 } from 'lucide-react-native'
 import { Header } from '@/components/Header'
 import { ImagePreviewModal } from '@/components/common/ImagePreviewModal'
@@ -28,6 +29,11 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useFeatures, usePermissions } from '@/utils/permissions'
 import EditPaymentModal from './EditPaymentModal'
 import { FingerprintCard } from '@/components/biometric/FingerprintCard'
+import { formatPhone } from '@/utils/Helper'
+import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+type SheetItem = { key: string; label: string; Icon: LucideIcon; danger?: boolean; onPress: () => void }
 
 const whatsappActivityTitle = (item: any) => {
     if (item.direction === 'in' || item.template === 'inbound') return 'WhatsApp reply from client'
@@ -55,7 +61,7 @@ const groupOf = (item: any): ActivityGroup => {
 }
 
 const ClientDetails = ({ route }: any) => {
-    const { theme: { colors }, themed, isDark } = useAppTheme()
+    const { theme: { colors }, themed } = useAppTheme()
 
     const [client, setClient] = useState<{ [key: string]: any } | null>(null)
     const [membershipDays, setMembershipDays] = useState<{ total: number, remain: number, used: number, progress: number, endDate: string, leftLabel: string, started: boolean }>({ total: 0, remain: 0, used: 0, progress: 0, endDate: '-', leftLabel: '', started: true })
@@ -107,7 +113,7 @@ const ClientDetails = ({ route }: any) => {
         }
         const progress = total > 0 ? used / total : 0
         const leftLabel = today < start ? `Starts ${formatDate(start, 'd MMM')}`
-            : today > end ? 'Ended'
+            : today > end ? `Ended ${differenceInCalendarDays(today, end)} day${differenceInCalendarDays(today, end) === 1 ? '' : 's'} ago`
             : remain === 0 ? 'Ends today'
             : `${remain} day${remain === 1 ? '' : 's'} left`
         setMembershipDays({ total, remain, used, progress: Math.min(Math.max(progress, 0), 1), endDate: formatDate(end, 'dd MMM yyyy'), leftLabel, started: today >= start })
@@ -185,22 +191,6 @@ const ClientDetails = ({ route }: any) => {
         return client.paymentHistory.reduce((sum: number, p: any) => sum + (p.amount || 0), 0)
     }, [client?.paymentHistory])
 
-    const statusColor = useMemo(() => {
-        const s = client?.membershipStatus ?? ''
-        if (s === 'active' || s === 'paused') return { bg: colors.activeBg, text: colors.activeTxt }
-        if (s === 'trial' || s === 'future') return { bg: colors.palette.indigo100, text: colors.primary }
-        return { bg: colors.errorBackground, text: colors.error }
-    }, [client?.membershipStatus, colors])
-
-    const membershipStatusLabel = useMemo(() => {
-        const status = client?.membershipStatus ?? ''
-        const cap = status ? status.charAt(0).toUpperCase() + status.slice(1) : '—'
-        const left = membershipDays.leftLabel
-        if (status !== 'expired' && left && left !== 'Ended') return `${cap} · ${left.charAt(0).toLowerCase()}${left.slice(1)}`
-        if (displayMembership) return status === 'expired' ? 'Expired' : cap
-        return cap
-    }, [client?.membershipStatus, membershipDays.leftLabel, displayMembership])
-
     const pastMemberships = useMemo(() =>
         client?.membershipHistory?.filter((m: any) =>
             m._id !== client?.activeMembership?._id && m._id !== client?.upcomingMembership?._id
@@ -224,6 +214,54 @@ const ClientDetails = ({ route }: any) => {
     )
 
     useFocusEffect(useCallback(() => { clientInfo() }, []))
+
+    const { bottom } = useSafeAreaInsets()
+    const sheetRef = useRef<BottomSheetModal>(null)
+    const [sheet, setSheet] = useState<{ title: string; items: SheetItem[] }>({ title: '', items: [] })
+    const openSheet = (title: string, items: SheetItem[]) => {
+        setSheet({ title, items })
+        sheetRef.current?.present()
+    }
+    const renderBackdrop = useCallback(
+        (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
+        [],
+    )
+
+    const today = startOfDay(new Date())
+    const planEnd = displayMembership?.endDate ? startOfDay(parseISO(displayMembership.endDate)) : null
+    const ended = !!planEnd && today > planEnd
+    const canCollect = client?.role === 'primary' && (client?.balance ?? 0) > 0 && can('clients.collect')
+    const canEditPlan = can('clients.edit') && canEdit
+
+    // Status from the plan's own dates, so it never says Active on a plan that has ended.
+    const statusPill = (() => {
+        const grey = { bg: colors.palette.slate100, text: colors.textDim }
+        const indigo = { bg: colors.palette.indigo100, text: colors.primary }
+        if (!displayMembership) return { label: 'No plan', ...grey }
+        if (isPaused) return { label: 'Paused', ...indigo }
+        if (ended) return { label: client?.membershipStatus?.startsWith('trial') ? 'Trial ended' : 'Expired', ...grey }
+        if (!membershipDays.started) return { label: 'Upcoming', ...indigo }
+        if (client?.membershipStatus === 'trial') return { label: 'Trial', ...indigo }
+        return { label: 'Active', bg: colors.activeBg, text: colors.activeTxt }
+    })()
+
+    const barColor = ended ? colors.palette.slate400
+        : isPaused || !membershipDays.started ? colors.primary
+        : membershipDays.remain <= 7 ? colors.warning
+        : colors.success
+
+    const renew = () => client?.upcomingMembership
+        ? Toast.show({ type: 'info', text1: 'Already has an upcoming plan' })
+        : client?.activeMembership && !membershipDays.started
+            ? Toast.show({ type: 'info', text1: "Current plan hasn't started yet" })
+            : navigate('Renew Membership', { client })
+
+    const planMenu: SheetItem[] = [
+        ...(canUpgrade ? [{ key: 'upgrade', label: 'Upgrade plan', Icon: TrendingUp, onPress: () => navigate('Upgrade Membership', { clientId: client?._id }) }] : []),
+        ...(can('clients.freeze') && !ended && (client?.membershipStatus === 'active' || client?.membershipStatus === 'trial')
+            ? [{ key: 'pause', label: 'Pause membership', Icon: Pause, onPress: () => setShowPause(true) }] : []),
+        ...(can('clients.freeze') && isPaused ? [{ key: 'resume', label: 'Resume membership', Icon: Play, onPress: () => setShowPause(true) }] : []),
+    ]
 
     if (isLoading) {
         return (
@@ -255,10 +293,24 @@ const ClientDetails = ({ route }: any) => {
                 leftIcon="caretLeft"
                 onLeftPress={goBack}
                 safeAreaTop={true}
-                rightAction={can('clients.archive') ? (
-                    <Pressable onPress={() => setShowDeleteModal(true)} style={themed($iconBtn)} accessibilityLabel="Delete client">
-                        <Ionicons name="trash-outline" size={20} color={colors.error} />
-                    </Pressable>
+                rightAction={can('clients.edit') || can('clients.archive') ? (
+                    <View style={{ flexDirection: 'row' }}>
+                        {can('clients.edit') ? (
+                            <Pressable onPress={() => navigate('Update Basic Information', { client })} style={themed($iconBtn)} accessibilityRole="button" accessibilityLabel="Edit client">
+                                <Pencil size={20} color={colors.text} />
+                            </Pressable>
+                        ) : null}
+                        {can('clients.archive') ? (
+                            <Pressable
+                                onPress={() => openSheet(client?.name ?? 'Client', [{ key: 'delete', label: 'Delete client', Icon: Trash2, danger: true, onPress: () => setShowDeleteModal(true) }])}
+                                style={themed($iconBtn)}
+                                accessibilityRole="button"
+                                accessibilityLabel="More options"
+                            >
+                                <EllipsisVertical size={20} color={colors.text} />
+                            </Pressable>
+                        ) : null}
+                    </View>
                 ) : undefined}
             />
 
@@ -297,7 +349,7 @@ const ClientDetails = ({ route }: any) => {
             <ImagePreviewModal visible={showImagePreview} imageUrl={client?.profilePicture} onClose={() => setShowImagePreview(false)} />
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
-                {/* Hero card with integrated stats and edit */}
+                {/* Top card: who they are, how to reach them, money at a glance */}
                 <View style={[themed($heroCard), { margin: spacing.md }]}>
                     <LinearGradient
                         colors={[colors.palette.indigo400, colors.primary, colors.palette.indigo700]}
@@ -306,144 +358,84 @@ const ClientDetails = ({ route }: any) => {
                         end={{ x: 1, y: 1 }}
                         style={themed($heroTopSection)}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
                             <Pressable disabled={!client?.profilePicture} onPress={() => setShowImagePreview(true)}>
-                                <ProfileInitialLogo name={client?.name ?? ''} size={60} imageUrl={client?.profilePicture} sideMargin={false} />
+                                <ProfileInitialLogo name={client?.name ?? ''} size={56} imageUrl={client?.profilePicture} sideMargin={false} />
                             </Pressable>
                             <View style={{ flex: 1, minWidth: 0 }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' }}>
-                                    <Text weight="bold" size="md" numberOfLines={1} style={{ flexShrink: 1, color: '#FFFFFF' }}>{client?.name}</Text>
-                                    {client?.role === 'dependent' && (
-                                        <View style={[themed($statusPill), { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                                            <Text size="xxs" weight="medium" style={{ color: '#FFFFFF' }}>Dependent</Text>
-                                        </View>
-                                    )}
-                                </View>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: 4, flexWrap: 'wrap' }}>
-                                    <Text size="xs" style={{ color: 'rgba(255,255,255,0.8)' }} numberOfLines={1}>{client?.phoneNumber}</Text>
-                                    <View style={[themed($statusPill), { backgroundColor: statusColor.bg }]}>
-                                        <View style={[themed($statusDot), { backgroundColor: statusColor.text }]} />
-                                        <Text size="xxs" weight="semiBold" style={{ color: statusColor.text, textTransform: 'capitalize' }}>{client?.membershipStatus}</Text>
+                                <Text weight="bold" size="md" numberOfLines={1} style={{ color: '#FFFFFF' }}>{client?.name}</Text>
+                                <Text size="xs" style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 18 }} numberOfLines={1}>{formatPhone(client?.phoneNumber)}</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: 6, flexWrap: 'wrap' }}>
+                                    <View style={[themed($statusPill), { backgroundColor: statusPill.bg }]}>
+                                        <View style={[themed($statusDot), { backgroundColor: statusPill.text }]} />
+                                        <Text size="xxs" weight="semiBold" style={{ color: statusPill.text, lineHeight: 16 }}>{statusPill.label}</Text>
                                     </View>
+                                    {client?.role === 'dependent' ? (
+                                        <View style={[themed($statusPill), { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+                                            <Text size="xxs" weight="medium" style={{ color: '#FFFFFF', lineHeight: 16 }}>Dependent</Text>
+                                        </View>
+                                    ) : null}
+                                    {client?.createdAt ? (
+                                        <Text size="xxs" style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 16 }}>Member since {formatDate(client.createdAt, 'MMM yyyy')}</Text>
+                                    ) : null}
                                 </View>
                             </View>
-                            {can('clients.edit') ? (
-                                <Pressable
-                                    style={themed($editBtn)}
-                                    onPress={() => navigate('Update Basic Information', { client })}
-                                    accessibilityLabel="Edit client"
-                                >
-                                    <Pencil size={18} color="#FFFFFF" />
-                                </Pressable>
-                            ) : null}
                         </View>
                     </LinearGradient>
 
-                    <View style={themed($heroBottomSection)}>
-                        <View style={themed($statsRow)}>
-                            <View style={themed($statBox)}>
-                                <Text size="xxs" style={{ color: colors.textDim }}>Balance Due</Text>
-                                <Text weight="bold" size="sm" style={{ color: (client?.balance ?? 0) > 0 ? colors.error : colors.text, marginTop: 2 }}>
-                                    {rupees(client?.balance ?? 0)}
-                                </Text>
-                            </View>
-                            <View style={themed($statDivider)} />
-                            <View style={themed($statBox)}>
-                                <Text size="xxs" style={{ color: colors.textDim }}>Total Paid</Text>
-                                <Text weight="bold" size="sm" style={{ marginTop: 2 }}>
-                                    {rupees(totalPaid)}
-                                </Text>
-                            </View>
-                            <View style={themed($statDivider)} />
-                            <View style={themed($statBox)}>
-                                <Text size="xxs" style={{ color: colors.textDim }}>Since</Text>
-                                <Text weight="bold" size="sm" style={{ marginTop: 2 }}>
-                                    {client?.createdAt ? formatDate(client.createdAt, 'MMM yy') : '—'}
-                                </Text>
-                            </View>
-                        </View>
+                    <View style={themed($contactRow)}>
+                        <Pressable onPress={() => callNumber(client?.phoneNumber)} style={themed($contactBtn)} accessibilityRole="button" accessibilityLabel="Call client">
+                            <Ionicons name="call-outline" size={16} color={colors.primary} />
+                            <Text size="xs" weight="semiBold" style={{ color: colors.primary }}>Call</Text>
+                        </Pressable>
+                        <Pressable
+                            onPress={() => inAppChat
+                                ? navigate('WhatsApp Chat', { memberId: client?._id, name: client?.name, phone: client?.phoneNumber })
+                                : openWhatsAppChat(client?.phoneNumber)}
+                            style={themed($contactBtn)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Message on WhatsApp"
+                        >
+                            <Ionicons name="logo-whatsapp" size={16} color={colors.success} />
+                            <Text size="xs" weight="semiBold" style={{ color: colors.success }}>WhatsApp</Text>
+                        </Pressable>
+                    </View>
 
-                        <View style={themed($contactRow)}>
-                            <Pressable
-                                onPress={() => callNumber(client?.phoneNumber)}
-                                style={themed($contactPill)}
-                                accessibilityLabel="Call member"
-                            >
-                                <Ionicons name="call-outline" size={14} color={colors.primary} />
-                                <Text size="xxs" weight="semiBold" style={{ color: colors.primary, marginLeft: 6 }}>Call</Text>
-                            </Pressable>
-                            <Pressable
-                                onPress={() => inAppChat
-                                    ? navigate('WhatsApp Chat', { memberId: client?._id, name: client?.name, phone: client?.phoneNumber })
-                                    : openWhatsAppChat(client?.phoneNumber)}
-                                style={themed($contactPill)}
-                                accessibilityLabel="Message on WhatsApp"
-                            >
-                                <Ionicons name="logo-whatsapp" size={14} color="#25D366" />
-                                <Text size="xxs" weight="semiBold" style={{ color: '#25D366', marginLeft: 6 }}>WhatsApp</Text>
-                            </Pressable>
+                    <View style={themed($statsRow)}>
+                        <View style={themed($statBox)}>
+                            <Text size="xxs" style={{ color: colors.textDim }}>Total paid</Text>
+                            <Text weight="bold" size="sm" style={{ marginTop: 2 }}>{rupees(totalPaid)}</Text>
+                        </View>
+                        <View style={themed($statDivider)} />
+                        <Pressable style={themed($statBox)} onPress={canCollect ? () => setShowCollectModal(true) : undefined} disabled={!canCollect} accessibilityLabel="Balance due">
+                            <Text size="xxs" style={{ color: colors.textDim }}>Due</Text>
+                            <Text weight="bold" size="sm" style={{ marginTop: 2, color: (client?.balance ?? 0) > 0 ? colors.warning : colors.text }}>{rupees(client?.balance ?? 0)}</Text>
+                        </Pressable>
+                        <View style={themed($statDivider)} />
+                        <View style={themed($statBox)}>
+                            <Text size="xxs" style={{ color: colors.textDim }}>{ended ? 'Plan ended' : 'Plan ends'}</Text>
+                            <Text weight="bold" size="sm" style={{ marginTop: 2 }}>{planEnd ? formatDate(planEnd, 'd MMM') : '—'}</Text>
                         </View>
                     </View>
                 </View>
 
-                {/* Quick actions */}
-                <View style={{ paddingHorizontal: spacing.md, marginBottom: spacing.md }}>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-                        {/* Collect lives on the Outstanding balance banner below, not repeated here. */}
+                {/* One main action, picked by what the client needs */}
+                {canCollect || can('clients.renew') ? (
+                    <View style={{ paddingHorizontal: spacing.md, gap: spacing.xs, marginBottom: spacing.md }}>
+                        {canCollect ? (
+                            <Pressable style={themed($primaryBtn)} onPress={() => setShowCollectModal(true)} accessibilityRole="button">
+                                <Wallet size={18} color={colors.white} />
+                                <Text weight="semiBold" style={{ color: colors.white }}>Collect {rupees(client?.balance ?? 0)}</Text>
+                            </Pressable>
+                        ) : null}
                         {can('clients.renew') ? (
-                            <Pressable
-                                style={themed($actionChip)}
-                                onPress={() => client?.upcomingMembership
-                                    ? Toast.show({ type: 'info', text1: 'Already has an upcoming plan' })
-                                    : client?.activeMembership && !membershipDays.started
-                                        ? Toast.show({ type: 'info', text1: "Current plan hasn't started yet" })
-                                        : navigate('Renew Membership', { client })}
-                            >
-                                <RefreshCw size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Renew</Text>
+                            <Pressable style={themed(canCollect ? $secondaryBtn : $primaryBtn)} onPress={renew} accessibilityRole="button">
+                                <RefreshCw size={18} color={canCollect ? colors.primary : colors.white} />
+                                <Text weight="semiBold" style={{ color: canCollect ? colors.primary : colors.white }}>Renew membership</Text>
                             </Pressable>
                         ) : null}
-                        {canUpgrade && (
-                            <Pressable style={themed($actionChip)} onPress={() => navigate('Upgrade Membership', { clientId: client?._id })}>
-                                <TrendingUp size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Upgrade</Text>
-                            </Pressable>
-                        )}
-                        {can('clients.edit') && canEdit && (
-                            <Pressable style={themed($actionChip)} onPress={() => navigate('Edit Membership', { client, membership: displayMembership })}>
-                                <Pencil size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Edit Plan</Text>
-                            </Pressable>
-                        )}
-                        {can('clients.freeze') && (client?.membershipStatus === 'active' || client?.membershipStatus === 'trial') && (
-                            <Pressable style={themed($actionChip)} onPress={() => { setShowPause(true) }}>
-                                <Pause size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Pause</Text>
-                            </Pressable>
-                        )}
-                        {can('clients.freeze') && isPaused && (
-                            <Pressable style={themed($actionChip)} onPress={() => { setShowPause(true) }}>
-                                <Play size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Resume</Text>
-                            </Pressable>
-                        )}
-                    </ScrollView>
-                </View>
-
-                {/* Balance alert */}
-                {(client?.balance > 0) && client?.role === 'primary' && (
-                    <Pressable style={[themed($balanceAlert), { marginHorizontal: spacing.md, marginBottom: spacing.md }]} onPress={() => setShowCollectModal(true)} disabled={!can('clients.collect')}>
-                        <View style={{ flex: 1 }}>
-                            <Text size="xs" style={{ color: colors.error }}>Outstanding balance</Text>
-                            <Text weight="bold" size="sm" style={{ color: colors.error }}>{rupees(client.balance)}</Text>
-                        </View>
-                        {can('clients.collect') ? (
-                            <View style={[themed($collectChip), { backgroundColor: colors.error }]}>
-                                <Text weight="semiBold" size="sm" style={{ color: colors.background }}>Collect</Text>
-                            </View>
-                        ) : null}
-                    </Pressable>
-                )}
+                    </View>
+                ) : null}
 
                 {client?.role === 'dependent' && client?.activeMembership?.primaryMemberId?.balance > 0 && (
                     <View style={[themed($infoBanner), { marginHorizontal: spacing.md, marginBottom: spacing.md }]}>
@@ -454,51 +446,50 @@ const ClientDetails = ({ route }: any) => {
                 )}
 
                 <View style={{ paddingHorizontal: spacing.md }}>
-                    {client?.activeMembership && client?.upcomingMembership && (
-                        <View style={[themed($infoBanner), { marginBottom: spacing.sm }]}>
-                            <Text size="xs" style={{ color: colors.primary }}>
-                                Upcoming: {client.upcomingMembership.planName} starts {formatDate(client.upcomingMembership.startDate, 'dd MMM yyyy')}
-                            </Text>
-                        </View>
-                    )}
-
                     {displayMembership ? (
-                        <LinearGradient
-                            colors={isDark
-                                ? ['#3730A3', '#312E81', colors.surface]
-                                : [colors.palette.indigo200, colors.palette.indigo100, colors.surface]}
-                            locations={[0, 0.55, 1]}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={themed($membershipCard)}
-                        >
-                            <View style={[$styles.flexRow, { alignItems: 'center' }]}>
-                                <Text size="xxs" weight="semiBold" style={{ color: colors.textDim, letterSpacing: 0.8 }}>MEMBERSHIP</Text>
-                                <View style={[themed($statusPill), { backgroundColor: statusColor.bg, marginLeft: 'auto', borderColor: statusColor.text, borderWidth: 0.5 }]}>
-                                    <Text size="xxs" weight="semiBold" style={{ color: statusColor.text }}>{membershipStatusLabel}</Text>
-                                </View>
+                        <View style={themed($membershipCard)}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                                <Text weight="bold" size="md" numberOfLines={1} style={{ flex: 1 }}>{displayMembership.planName}</Text>
+                                {displayMembership.totalAmount != null ? <Text weight="bold" size="md">{rupees(displayMembership.totalAmount)}</Text> : null}
                             </View>
-                            <Text weight="bold" size="lg" style={{ marginTop: spacing.sm }}>{displayMembership.planName}</Text>
-                            {isPaused && (
-                                <Text size="xs" style={{ color: colors.primary, marginTop: spacing.xxs }}>Paused — expiry extended on resume</Text>
-                            )}
-                            <Text size="sm" style={{ color: colors.textDim, marginTop: spacing.xs, fontSize: 14 }}>
-                                {formatDate(displayMembership.startDate, 'd MMM yyyy')} – {formatDate(displayMembership.endDate, 'd MMM yyyy')}
-                                {displayMembership.totalAmount != null ? ` · ${rupees(displayMembership.totalAmount)}` : ''}
-                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                                <Text size="xxs" style={{ color: colors.textDim, flex: 1, lineHeight: 18 }}>
+                                    {formatDate(displayMembership.startDate, 'd MMM yyyy')} – {formatDate(displayMembership.endDate, 'd MMM yyyy')}
+                                </Text>
+                                <Text size="xxs" weight="medium" style={{ color: ended ? colors.textDim : barColor, lineHeight: 18 }}>{isPaused ? 'Paused' : membershipDays.leftLabel}</Text>
+                            </View>
                             <View style={themed($progressTrack)}>
-                                <View style={[themed($progressFill), {
-                                    width: `${(membershipDays.progress || 0) * 100}%`,
-                                    backgroundColor: membershipDays.remain > 0 ? colors.primary : colors.error,
-                                }]} />
+                                <View style={[themed($progressFill), { width: `${(membershipDays.progress || 0) * 100}%`, backgroundColor: barColor }]} />
                             </View>
-                            <View style={[$styles.flexRow, { marginTop: spacing.xs }]}>
-                                <Text size="xxs" style={{ color: colors.textDim }}>{membershipDays.used} day{membershipDays.used === 1 ? '' : 's'} used</Text>
-                                <Text size="xxs" style={{ color: colors.textDim, marginLeft: 'auto' }}>{membershipDays.leftLabel}</Text>
-                            </View>
-                        </LinearGradient>
+                            {isPaused ? (
+                                <Text size="xxs" style={{ color: colors.primary, marginTop: spacing.xs }}>Paused — the end date moves out when it resumes</Text>
+                            ) : null}
+                            {client?.activeMembership && client?.upcomingMembership ? (
+                                <View style={themed($upNext)}>
+                                    <Calendar size={14} color={colors.primary} />
+                                    <Text size="xxs" style={{ color: colors.text, flex: 1, lineHeight: 18 }}>
+                                        Up next: <Text size="xxs" weight="semiBold">{client.upcomingMembership.planName}</Text> · starts {formatDate(client.upcomingMembership.startDate, 'd MMM')}
+                                    </Text>
+                                </View>
+                            ) : null}
+                            {canEditPlan || planMenu.length ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm }}>
+                                    {canEditPlan ? (
+                                        <Pressable style={themed($smallBtn)} onPress={() => navigate('Edit Membership', { client, membership: displayMembership })} accessibilityRole="button">
+                                            <Pencil size={14} color={colors.text} />
+                                            <Text size="xs" weight="semiBold">Edit membership</Text>
+                                        </Pressable>
+                                    ) : null}
+                                    {planMenu.length ? (
+                                        <Pressable style={[themed($iconBtn), { marginLeft: 'auto' }]} onPress={() => openSheet('Membership', planMenu)} accessibilityRole="button" accessibilityLabel="More membership actions">
+                                            <MoreHorizontal size={20} color={colors.text} />
+                                        </Pressable>
+                                    ) : null}
+                                </View>
+                            ) : null}
+                        </View>
                     ) : (
-                        <NoDataFound title="No active membership" msg="This member has no active or upcoming plan" />
+                        <NoDataFound title="No active membership" msg="This client has no active or upcoming plan" />
                     )}
                 </View>
 
@@ -508,23 +499,18 @@ const ClientDetails = ({ route }: any) => {
                     </View>
                 ) : null}
 
-                {/* Tab selector */}
-                <View style={themed($tabContainer)}>
-                    {(['Payments', 'Activity', 'History'] as const).map((tab) => (
-                        <Pressable
-                            key={tab}
-                            onPress={() => setActiveTab(tab)}
-                            style={[themed($tabBtn), activeTab === tab && themed($tabBtnActive)]}
-                        >
-                            <Text
-                                weight="semiBold"
-                                size="xs"
-                                style={{ color: activeTab === tab ? colors.primary : colors.textDim }}
-                            >
-                                {tab}
-                            </Text>
-                        </Pressable>
-                    ))}
+                {/* Tabs */}
+                <View style={themed($tabBar)} accessibilityRole="tablist">
+                    {([['Payments', sortedPayments.length], ['Activity', activity.length], ['History', pastMemberships.length]] as const).map(([tab, count]) => {
+                        const on = activeTab === tab
+                        return (
+                            <Pressable key={tab} onPress={() => setActiveTab(tab)} style={[themed($tabBtn), on && { borderBottomColor: colors.primary }]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
+                                <Text weight="semiBold" size="xs" style={{ color: on ? colors.primary : colors.textDim }}>
+                                    {tab} <Text size="xs" style={{ color: colors.textDim }}>{count}</Text>
+                                </Text>
+                            </Pressable>
+                        )
+                    })}
                 </View>
 
                 {/* Tab content */}
@@ -642,6 +628,23 @@ const ClientDetails = ({ route }: any) => {
                     )}
                 </View>
             </ScrollView>
+
+            <BottomSheetModal ref={sheetRef} enableDynamicSizing backdropComponent={renderBackdrop} handleIndicatorStyle={{ backgroundColor: colors.border }}>
+                <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>
+                    <Text weight="semiBold" size="md" style={{ marginBottom: spacing.xs }}>{sheet.title}</Text>
+                    {sheet.items.map(({ key, label, Icon, danger, onPress }, index) => (
+                        <Pressable
+                            key={key}
+                            onPress={() => { sheetRef.current?.dismiss(); onPress() }}
+                            style={({ pressed }) => [themed($sheetRow), index > 0 && { borderTopWidth: 1, borderTopColor: colors.border }, pressed && { backgroundColor: colors.background }]}
+                            accessibilityRole="button"
+                        >
+                            <Icon size={20} color={danger ? colors.error : colors.text} />
+                            <Text weight="medium" style={{ color: danger ? colors.error : colors.text }}>{label}</Text>
+                        </Pressable>
+                    ))}
+                </BottomSheetView>
+            </BottomSheetModal>
         </Screen>
     )
 }
@@ -668,23 +671,6 @@ const $heroTopSection: ThemedStyle<ViewStyle> = ({ spacing }) => ({
     padding: spacing.md,
 })
 
-const $heroBottomSection: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-})
-
-const $editBtn: ThemedStyle<ViewStyle> = () => ({
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-})
-
 const $statusDot: ThemedStyle<ViewStyle> = () => ({
     width: 7,
     height: 7,
@@ -692,9 +678,38 @@ const $statusDot: ThemedStyle<ViewStyle> = () => ({
     marginRight: 6,
 })
 
-const $statsRow: ThemedStyle<ViewStyle> = () => ({
+const $statusPill: ThemedStyle<ViewStyle> = ({ spacing }) => ({
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    borderRadius: 12,
+})
+
+const $contactRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+    flexDirection: 'row',
+    gap: spacing.sm,
+    padding: spacing.sm,
+})
+
+const $contactBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+})
+
+const $statsRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
 })
 
 const $statBox: ThemedStyle<ViewStyle> = () => ({
@@ -708,47 +723,37 @@ const $statDivider: ThemedStyle<ViewStyle> = ({ colors }) => ({
     backgroundColor: colors.border,
 })
 
-const $contactRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-})
-
-const $contactPill: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+const $primaryBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
+    gap: 8,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+})
+
+const $secondaryBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 12,
-    paddingVertical: spacing.xs,
+    backgroundColor: colors.surface,
+})
+
+const $smallBtn: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
     paddingHorizontal: spacing.sm,
-})
-
-const $statusPill: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: 12,
-})
-
-const $balanceAlert: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.errorBackground,
-    borderRadius: 16,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.error + '40',
-    padding: spacing.md,
-})
-
-const $collectChip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: 12,
+    borderColor: colors.border,
 })
 
 const $infoBanner: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
@@ -760,37 +765,35 @@ const $infoBanner: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     borderColor: colors.primary + '30',
 })
 
-const $actionChip: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 20,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-})
-
 const $membershipCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.md,
-    marginBottom: spacing.md,
-    overflow: 'hidden',
 })
 
 const $progressTrack: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    height: 10,
+    height: 6,
     backgroundColor: colors.border,
-    borderRadius: 5,
-    marginTop: spacing.md,
+    borderRadius: 3,
+    marginTop: spacing.xs,
     overflow: 'hidden',
 })
 
 const $progressFill: ThemedStyle<ViewStyle> = () => ({
-    height: 10,
-    borderRadius: 5,
+    height: 6,
+    borderRadius: 3,
+})
+
+const $upNext: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    padding: spacing.xs,
+    borderRadius: 10,
+    backgroundColor: colors.primaryBackground,
 })
 
 const $listCard: ThemedStyle<ViewStyle> = ({ colors }) => ({
@@ -820,30 +823,28 @@ const $rowIcon: ThemedStyle<ViewStyle> = () => ({
     justifyContent: 'center',
 })
 
-const $tabContainer: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+const $tabBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     flexDirection: 'row',
-    backgroundColor: colors.border + '30',
-    borderRadius: 12,
-    padding: 4,
+    gap: spacing.lg,
     marginHorizontal: spacing.md,
-    marginVertical: spacing.md,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
 })
 
 const $tabBtn: ThemedStyle<ViewStyle> = () => ({
-    flex: 1,
     paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+    marginBottom: -1,
 })
 
-const $tabBtnActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
-    backgroundColor: colors.surface,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+const $sheetRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
 })
 
 const $filterChip: ThemedStyle<ViewStyle> = ({ colors }) => ({
