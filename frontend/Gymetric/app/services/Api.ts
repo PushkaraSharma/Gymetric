@@ -13,6 +13,8 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
   timeout: 15000,
 }
 
+const SIGN_IN_URLS = new Set(['/api/auth/check-user', '/api/auth/login-password', '/api/auth/verify-otp', '/api/auth/onboard'])
+
 export class Api {
   apisauce: ApisauceInstance
   config: ApiConfig
@@ -52,6 +54,9 @@ export class Api {
         return this.apiRequest(method, url, body, params, retries + 1);
       }
       const message = response?.data?.message ?? response?.data?.error ?? "Network error";
+      // Sign-in screens show their own inline errors, and a 401 there means a wrong password or code, not an
+      // expired session: no toast and no token removal. A missing status means the request never reached the server.
+      if (SIGN_IN_URLS.has(url)) return { kind: 'error', message, status: response.status }
       // A feature the gym's plan doesn't include. The app's plan state was stale (or the plan just changed), so refresh
       // it; actions the user took get a gentle toast that opens the plans sheet, background reads stay quiet.
       if (response.status === 403 && (response.data as any)?.code === 'upgrade_required') {

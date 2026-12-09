@@ -100,7 +100,7 @@ export const OTPVerificationScreen = () => {
                     setCrashlyticsUser(response.data?.userId ?? null)
                 }
             } else {
-                setError("Couldn't log you in. Try again.")
+                setError(response.status ? "Couldn't log you in. Try again." : "Couldn't reach GymKarta. Check your internet and try again.")
                 isFinalizing.current = false
             }
         } catch (e: any) {

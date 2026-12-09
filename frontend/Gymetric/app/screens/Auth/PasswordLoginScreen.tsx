@@ -11,7 +11,8 @@ import { setLoggedInUser } from "@/redux/state/GymStates"
 import { saveString, save } from "@/utils/LocalStorage"
 import { trackEvent, AnalyticsEvents, setAnalyticsUser } from '@/services/analyticsService'
 import { setCrashlyticsUser } from '@/services/crashlyticsService'
-import { EyeOff, ChevronLeft } from "lucide-react-native"
+import { Eye, EyeOff, ChevronLeft } from "lucide-react-native"
+import { formatPhone, phoneAuthMessage } from "@/utils/Helper"
 import { getAuth, signInWithPhoneNumber } from '@react-native-firebase/auth';
 import { VersionFooter } from "@/components/VersionFooter"
 
@@ -25,7 +26,7 @@ export const PasswordLoginScreen = () => {
     const initialPhone = route.params?.phoneNumber || ""
     const username = route.params?.username || ""
 
-    const [phoneNumber, setPhoneNumber] = useState(initialPhone)
+    const phoneNumber = initialPhone
     const [password, setPassword] = useState("")
     const [isPasswordVisible, setIsPasswordVisible] = useState(false)
     const [isLoading, setIsLoading] = useState(false)
@@ -35,21 +36,22 @@ export const PasswordLoginScreen = () => {
     const handleLoginWithOtp = async () => {
         if (!phoneNumber) return;
         setIsOtpLoading(true);
+        setError("")
         try {
             const formattedNumber = phoneNumber.startsWith('+') ? phoneNumber : `+91${phoneNumber}`;
             const confirmation = await signInWithPhoneNumber(getAuth(), formattedNumber);
             navigation.navigate("OTPVerification", { confirmation, phoneNumber: formattedNumber });
         } catch (e: any) {
-            console.error(e);
-            setError("Failed to send OTP")
+            console.warn(e);
+            setError(phoneAuthMessage(e))
         } finally {
             setIsOtpLoading(false);
         }
     }
 
     const handleLogin = async () => {
-        if (!phoneNumber || !password) {
-            setError("Please enter phone number and password")
+        if (!password) {
+            setError("Enter your password")
             return
         }
 
@@ -69,7 +71,9 @@ export const PasswordLoginScreen = () => {
                 setAnalyticsUser({ id: response.data?.userId ?? formattedNumber, username: response.data?.username ?? '' })
                 setCrashlyticsUser(response.data?.userId ?? null)
             } else {
-                setError("Invalid credentials")
+                setError(response.status === 401
+                    ? "That password isn't right. Try again, or log in with OTP."
+                    : response.status ? "Couldn't log you in. Try again." : "Couldn't reach GymKarta. Check your internet and try again.")
             }
 
         } catch (e: any) {
@@ -93,35 +97,30 @@ export const PasswordLoginScreen = () => {
             </View>
             <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
                 <Text style={styles.title}>Welcome back{username ? `, ${String(username).split(' ')[0]}` : ''}</Text>
-                <Text style={styles.subtitle}>Enter your password to continue.</Text>
-                <View style={{ opacity: 0.5, pointerEvents: 'none' }}>
-                    <TextField
-                        value={phoneNumber}
-                        onChangeText={setPhoneNumber}
-                        label="Phone number"
-                        placeholder="9999999999"
-                        keyboardType="phone-pad"
-                        placeholderTextColor={theme.colors.palette.slate400}
-                        containerStyle={{ marginBottom: theme.spacing.md }}
-                        LeftAccessory={() => <Text style={{ paddingLeft: 12, color: theme.colors.palette.slate400, fontSize: theme.typography.m }}>+91</Text>}
-                    />
-                </View>
+                <Text style={styles.subtitle}>Enter the password for {formatPhone(phoneNumber)}.</Text>
 
                 <TextField
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={(text) => { setPassword(text); if (error) setError("") }}
                     label="Password"
                     placeholder="Enter your password"
                     placeholderTextColor={theme.colors.palette.slate400}
                     secureTextEntry={!isPasswordVisible}
+                    autoFocus
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="password"
                     containerStyle={{ marginBottom: theme.spacing.lg }}
                     RightAccessory={() => (
-                        <Pressable style={{ paddingRight: 12 }} onPress={() => setIsPasswordVisible(!isPasswordVisible)}>
-                            <EyeOff
-                                size={20}
-                                color={theme.colors.textDim}
-                                style={{ opacity: isPasswordVisible ? 0.5 : 1 }}
-                            />
+                        <Pressable
+                            style={{ paddingHorizontal: 12, alignSelf: "stretch", justifyContent: "center" }}
+                            onPress={() => setIsPasswordVisible(!isPasswordVisible)}
+                            accessibilityRole="button"
+                            accessibilityLabel={isPasswordVisible ? "Hide password" : "Show password"}
+                        >
+                            {isPasswordVisible
+                                ? <EyeOff size={20} color={theme.colors.textDim} />
+                                : <Eye size={20} color={theme.colors.textDim} />}
                         </Pressable>
                     )}
                     onSubmitEditing={handleLogin}
@@ -140,7 +139,7 @@ export const PasswordLoginScreen = () => {
                 />
 
                 {isOtpLoading ? <ActivityIndicator size="small" color={theme.colors.primary} style={{ marginTop: 5 }} /> : <Button
-                    title="Log in with OTP instead"
+                    title="Forgot password? Log in with OTP"
                     variant="ghost"
                     onPress={handleLoginWithOtp}
                     textStyle={{ color: theme.colors.primary, fontSize: 14 }}

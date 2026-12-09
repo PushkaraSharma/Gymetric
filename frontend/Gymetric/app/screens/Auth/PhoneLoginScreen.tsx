@@ -21,6 +21,14 @@ type StaffMatch = {
     isActive: boolean
 }
 
+// The 10-digit mobile number in what was typed or pasted: "+91 98765 43210", "098765 43210" and "919876543210"
+// all give 9876543210. A 91 is only a country code after a "+" or in front of 10 more digits, since numbers can start with 91.
+const localNumber = (text: string) => {
+    let digits = text.replace(/\D/g, "")
+    if (text.trim().startsWith("+") || digits.length > 10) digits = digits.replace(/^91/, "")
+    return digits.replace(/^0/, "").slice(0, 10)
+}
+
 export const PhoneLoginScreen = () => {
     const { theme, isDark } = useAppTheme()
     const styles = getStyles(theme)
@@ -38,8 +46,7 @@ export const PhoneLoginScreen = () => {
     }, []);
 
     const handleContinue = async (phone?: string) => {
-        const phoneInput = phone || phoneNumber
-        const phoneToUse = phoneInput.replace(/\s/g, '')
+        const phoneToUse = localNumber(phone || phoneNumber)
 
         if (!phoneToUse || phoneToUse.length < 10) {
             setError("Enter your 10-digit mobile number")
@@ -53,6 +60,10 @@ export const PhoneLoginScreen = () => {
         try {
             const formattedNumber = phoneToUse.startsWith('+') ? phoneToUse : `+91${phoneToUse}`;
             const check = await api.checkUser(formattedNumber);
+            if (check.kind !== 'ok') {
+                setError(check.status ? "Couldn't check your number. Try again." : "Couldn't reach GymKarta. Check your internet and try again.")
+                return
+            }
             if (check.kind === 'ok' && check.data.exists && check.data.isStaff) {
                 setStaffMatch({
                     phone: phoneToUse,
@@ -161,16 +172,22 @@ export const PhoneLoginScreen = () => {
                 <TextField
                     value={phoneNumber}
                     onChangeText={(text) => {
-                        setPhoneNumber(text)
-                        if (text.length === 10) {
+                        // The field keeps what was typed, so a "+91" or leading 0 typed one key at a time isn't lost;
+                        // the number is worked out from it, and continues on its own once all 10 digits are in.
+                        const typed = text.replace(/[^\d+\s-]/g, "")
+                        const digits = localNumber(typed)
+                        setPhoneNumber(typed)
+                        if (error) setError("")
+                        if (digits.length === 10 && digits !== localNumber(phoneNumber)) {
                             Keyboard.dismiss()
-                            setTimeout(() => handleContinue(text), 100)
+                            setTimeout(() => handleContinue(digits), 100)
                         }
                     }}
                     label="Phone number"
-                    placeholder="9999999999"
+                    placeholder="98765 43210"
                     placeholderTextColor={theme.colors.palette.slate400}
                     keyboardType="phone-pad"
+                    maxLength={16}
                     autoFocus
                     containerStyle={{ marginBottom: theme.spacing.lg }}
                     LeftAccessory={() => <Text style={{ paddingLeft: 12, color: theme.colors.palette.slate400, fontSize: theme.typography.m }}>+91</Text>}

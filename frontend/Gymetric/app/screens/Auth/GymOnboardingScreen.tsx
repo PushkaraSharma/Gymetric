@@ -68,7 +68,7 @@ export const GymOnboardingScreen = () => {
                 setAnalyticsUser({ id: response.data?.userId ?? phoneNumber, username: response.data?.username ?? ownerName })
                 setCrashlyticsUser(response.data?.userId ?? null)
             } else {
-                setError("Couldn't create your gym. Try again.")
+                setError(response.status ? "Couldn't create your gym. Try again." : "Couldn't reach GymKarta. Check your internet and try again.")
             }
 
         } catch (e: any) {
