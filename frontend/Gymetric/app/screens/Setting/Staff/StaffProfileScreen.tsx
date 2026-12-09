@@ -13,11 +13,13 @@ import { useAppTheme } from '@/theme/context'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
 import { ThemedStyle } from '@/theme/types'
-import { usePermission } from '@/utils/permissions'
+import { useFeature, usePermission } from '@/utils/permissions'
+import { formatPhone } from '@/utils/Helper'
+import { UpsellCard } from '@/components/premium/UpsellCard'
 import { formatShift, formatTimeOfDay, isoDay, isoMonth, WEEKDAYS_SHORT } from '@/utils/time'
 import { shareInvite } from './StaffFormScreen'
 
-type Day = { date: string; status: 'in' | 'out' | 'absent' | 'off'; late: boolean; punches: number; firstIn: string | null }
+type Day = { date: string; status: 'in' | 'out' | 'absent' | 'off' | 'pending'; late: boolean; punches: number; firstIn: string | null }
 
 const monthLabel = (month: string) =>
   new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -32,6 +34,8 @@ const StaffProfileScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
   const { staffId } = useRoute<any>().params ?? {}
   const canManage = usePermission('staff.manage')
+  // Punches and the attendance calendar come with the reader (Max); Pro has staff logins only.
+  const tracksAttendance = useFeature('biometric')
   const canPunch = usePermission('attendance.manage')
   const [person, setPerson] = useState<any | null>(null)
   const [month, setMonth] = useState(isoMonth())
@@ -40,19 +44,20 @@ const StaffProfileScreen = () => {
   const [punches, setPunches] = useState<any[]>([])
 
   const loadPerson = useCallback(async () => {
-    const [info, today] = await Promise.all([api.getStaff(staffId), api.staffAttendance(staffId, isoDay())])
+    const [info, today] = await Promise.all([api.getStaff(staffId), tracksAttendance ? api.staffAttendance(staffId, isoDay()) : null])
     if (info.kind === 'ok') setPerson(info.data)
-    if (today.kind === 'ok') setPunches(today.data?.punches ?? [])
-  }, [staffId])
+    if (today?.kind === 'ok') setPunches(today.data?.punches ?? [])
+  }, [staffId, tracksAttendance])
 
   const loadMonth = useCallback(async () => {
+    if (!tracksAttendance) return
     setDays(null)
     const response = await api.staffMonth(staffId, month)
     if (response.kind === 'ok') {
       setDays(response.data?.days ?? [])
       setSummary(response.data?.summary ?? null)
     } else setDays([])
-  }, [staffId, month])
+  }, [staffId, month, tracksAttendance])
 
   useFocusEffect(useCallback(() => { loadPerson() }, [loadPerson]))
   useFocusEffect(useCallback(() => { loadMonth() }, [loadMonth]))
@@ -92,6 +97,7 @@ const StaffProfileScreen = () => {
   const dayColor = (day: Day) =>
     day.status === 'off' ? colors.palette.slate300
       : day.status === 'absent' ? colors.error
+        : day.status === 'pending' ? 'transparent'
         : day.late ? colors.warning
           : colors.success
 
@@ -116,7 +122,7 @@ const StaffProfileScreen = () => {
             <View style={{ flex: 1 }}>
               <Text weight="bold" size="md" text={person.name} />
               <Text size="xs" style={{ color: colors.primary }} text={person.roleName} />
-              <Text size="xxs" style={{ color: colors.textDim }} text={person.active ? person.phone : `${person.phone} · Login off`} />
+              <Text size="xxs" style={{ color: colors.textDim }} text={person.active ? formatPhone(person.phone) : `${formatPhone(person.phone)} · Login off`} />
             </View>
           </View>
           <View style={themed($metaRow)}>
@@ -143,79 +149,91 @@ const StaffProfileScreen = () => {
 
         <FingerprintCard kind="staff" id={staffId} canEdit={canManage} />
 
-        <View style={themed($card)}>
-          <Text weight="semiBold" text="Today" />
-          {punches.length === 0 ? (
-            <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="No punches yet today." />
-          ) : punches.map((item) => (
-            <View key={item._id} style={themed($punch)}>
-              <View>
-                <Text
-                  size="xs"
-                  text={formatTimeOfDay(item.punchedAt)}
-                  style={item.voidedAt ? { color: colors.textDim, textDecorationLine: 'line-through' } : undefined}
-                />
-                <Text size="xxs" style={{ color: colors.textDim }} text={item.source === 'device' ? 'Reader' : 'Manual'} />
-              </View>
-              {canPunch && !item.voidedAt && (
-                <Pressable hitSlop={8} onPress={() => voidPunch(item._id)}>
-                  <Text size="xs" style={{ color: colors.error }} text="Void" />
-                </Pressable>
-              )}
-            </View>
-          ))}
-          {canPunch && <Button title="Record punch" variant="outline" onPress={punch} style={{ marginTop: spacing.sm }} />}
-        </View>
-
-        <View style={themed($card)}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
-            <Pressable hitSlop={10} onPress={() => setMonth((m) => shiftMonth(m, -1))}>
-              <ChevronLeft size={20} color={colors.text} />
-            </Pressable>
-            <Text weight="semiBold" style={{ flex: 1, textAlign: 'center' }} text={monthLabel(month)} />
-            <Pressable hitSlop={10} disabled={isCurrentMonth} onPress={() => setMonth((m) => shiftMonth(m, 1))}>
-              <ChevronRight size={20} color={isCurrentMonth ? colors.border : colors.text} />
-            </Pressable>
-          </View>
-          {summary && (
-            <View style={{ flexDirection: 'row', marginBottom: spacing.sm }}>
-              {[
-                { label: 'Present', value: summary.present, color: colors.success },
-                { label: 'Late', value: summary.late, color: colors.warning },
-                { label: 'Absent', value: summary.absent, color: colors.error },
-                { label: 'Off', value: summary.off, color: colors.textDim },
-              ].map((item) => (
-                <View key={item.label} style={{ flex: 1, alignItems: 'center' }}>
-                  <Text weight="bold" style={{ color: item.color }} text={String(item.value)} />
-                  <Text size="xxs" style={{ color: colors.textDim }} text={item.label} />
+        {tracksAttendance ? (
+          <>
+            <View style={themed($card)}>
+              <Text weight="semiBold" text="Today" />
+              {punches.length === 0 ? (
+                <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="No punches yet today." />
+              ) : punches.map((item) => (
+                <View key={item._id} style={themed($punch)}>
+                  <View>
+                    <Text
+                      size="xs"
+                      text={formatTimeOfDay(item.punchedAt)}
+                      style={item.voidedAt ? { color: colors.textDim, textDecorationLine: 'line-through' } : undefined}
+                    />
+                    <Text size="xxs" style={{ color: colors.textDim }} text={item.source === 'device' ? 'Reader' : 'Manual'} />
+                  </View>
+                  {canPunch && !item.voidedAt && (
+                    <Pressable hitSlop={8} onPress={() => voidPunch(item._id)}>
+                      <Text size="xs" style={{ color: colors.error }} text="Void" />
+                    </Pressable>
+                  )}
                 </View>
               ))}
+              {canPunch && <Button title="Record punch" variant="outline" onPress={punch} style={{ marginTop: spacing.sm }} />}
             </View>
-          )}
-          <View style={$week}>
-            {WEEKDAYS_SHORT.map((d) => (
-              <Text key={d} size="xxs" style={{ width: `${100 / 7}%`, textAlign: 'center', color: colors.textDim }} text={d[0]} />
-            ))}
-          </View>
-          {days === null ? (
-            <Skeleton width="100%" height={180} borderRadius={12} />
-          ) : (
-            <View style={$week}>
-              {Array.from({ length: firstDay }).map((_, i) => <View key={`pad${i}`} style={$cell} />)}
-              {Array.from({ length: daysInMonth }).map((_, i) => {
-                const date = `${month}-${String(i + 1).padStart(2, '0')}`
-                const day = byDate.get(date)
-                return (
-                  <View key={date} style={$cell}>
-                    <View style={[themed($dot), { backgroundColor: day ? dayColor(day) : 'transparent' }]}>
-                      <Text size="xxs" weight="semiBold" style={{ color: day ? colors.white : colors.textDim }} text={String(i + 1)} />
+
+            <View style={themed($card)}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
+                <Pressable hitSlop={10} onPress={() => setMonth((m) => shiftMonth(m, -1))}>
+                  <ChevronLeft size={20} color={colors.text} />
+                </Pressable>
+                <Text weight="semiBold" style={{ flex: 1, textAlign: 'center' }} text={monthLabel(month)} />
+                <Pressable hitSlop={10} disabled={isCurrentMonth} onPress={() => setMonth((m) => shiftMonth(m, 1))}>
+                  <ChevronRight size={20} color={isCurrentMonth ? colors.border : colors.text} />
+                </Pressable>
+              </View>
+              {summary && (
+                <View style={{ flexDirection: 'row', marginBottom: spacing.sm }}>
+                  {[
+                    { label: 'Present', value: summary.present, color: colors.success },
+                    { label: 'Late', value: summary.late, color: colors.warning },
+                    { label: 'Absent', value: summary.absent, color: colors.error },
+                    { label: 'Off', value: summary.off, color: colors.textDim },
+                  ].map((item) => (
+                    <View key={item.label} style={{ flex: 1, alignItems: 'center' }}>
+                      <Text weight="bold" style={{ color: item.color }} text={String(item.value)} />
+                      <Text size="xxs" style={{ color: colors.textDim }} text={item.label} />
                     </View>
-                  </View>
-                )
-              })}
+                  ))}
+                </View>
+              )}
+              <View style={$week}>
+                {WEEKDAYS_SHORT.map((d) => (
+                  <Text key={d} size="xxs" style={{ width: `${100 / 7}%`, textAlign: 'center', color: colors.textDim }} text={d[0]} />
+                ))}
+              </View>
+              {days === null ? (
+                <Skeleton width="100%" height={180} borderRadius={12} />
+              ) : (
+                <View style={$week}>
+                  {Array.from({ length: firstDay }).map((_, i) => <View key={`pad${i}`} style={$cell} />)}
+                  {Array.from({ length: daysInMonth }).map((_, i) => {
+                    const date = `${month}-${String(i + 1).padStart(2, '0')}`
+                    const day = byDate.get(date)
+                    const fill = day ? dayColor(day) : 'transparent'
+                    return (
+                      <View key={date} style={$cell}>
+                        <View style={[themed($dot), { backgroundColor: fill }]}>
+                          <Text size="xxs" weight="semiBold" style={{ color: fill === 'transparent' ? colors.textDim : colors.white }} text={String(i + 1)} />
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              )}
             </View>
-          )}
-        </View>
+          </>
+        ) : (
+          <UpsellCard
+            place="staff_attendance"
+            feature="biometric"
+            title="Track staff attendance"
+            body="With Max, staff punch in at the fingerprint reader and you see who came late or didn't come in."
+          />
+        )}
       </ScrollView>
     </Screen>
   )

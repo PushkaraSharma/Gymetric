@@ -21,7 +21,7 @@ type Tab = 'clients' | 'staff'
 type Checkin = { _id: string; memberId: string | null; name: string | null; punchedAt: string; status: 'granted' | 'denied'; denyReason: string | null }
 type StaffDay = {
   staff: { _id: string; name: string; roleName?: string; photo?: string | null }
-  status: 'in' | 'out' | 'absent' | 'off'
+  status: 'in' | 'out' | 'absent' | 'off' | 'pending'
   late: boolean
   firstIn: string | null
   lastPunch: string | null
@@ -100,6 +100,7 @@ const AttendanceScreen = () => {
     if (row.status === 'in') return { label: row.late ? 'In · late' : 'In', fg: row.late ? colors.warning : colors.success, bg: row.late ? colors.warningBackground : colors.successBackground }
     if (row.status === 'out') return { label: 'Left', fg: colors.textDim, bg: colors.border }
     if (row.status === 'off') return { label: 'Week off', fg: colors.textDim, bg: colors.border }
+    if (row.status === 'pending') return { label: 'Not in yet', fg: colors.textDim, bg: colors.border }
     return { label: 'Absent', fg: colors.error, bg: colors.errorBackground }
   }
 

@@ -10,6 +10,7 @@ import { TextField } from '@/components/TextField'
 import { Button } from '@/components/Button'
 import { Header } from '@/components/Header'
 import { Switch } from '@/components/Toggle/Switch'
+import { formatPhone } from '@/utils/Helper'
 import { RoleOption, RoleSheet, RoleSheetRef } from '@/components/staff/RoleSheet'
 import { useAppTheme } from '@/theme/context'
 import { goBack } from '@/navigators/navigationUtilities'
@@ -106,7 +107,7 @@ const StaffFormScreen = () => {
     }
     Alert.alert(
       'Staff added',
-      `Send ${name.trim().split(' ')[0]} the app link so they can log in with ${phone}?`,
+      `Send ${name.trim().split(' ')[0]} the app link so they can log in with ${formatPhone(phone)}?`,
       [
         { text: 'Later', style: 'cancel', onPress: goBack },
         { text: 'Send on WhatsApp', onPress: async () => { await shareInvite(response.data?.invite); goBack() } },

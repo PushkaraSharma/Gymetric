@@ -2,7 +2,9 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { attendance, memberships, membershipPauses, members, payments, staff, staffAttendance, users } from "../db/schema.js";
-import { requirePermission } from "../services/access.js";
+import { hasPlanFeature, requirePermission, upgradeRequired } from "../services/access.js";
+import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
+import type { Feature } from "../utils/plans.js";
 
 type Column = { key: string; label: string; type?: "text" | "money" | "date" | "datetime" | "number" };
 type Report = { title: string; columns: Column[]; rows: Record<string, unknown>[]; summary: { label: string; value: string | number; money?: boolean }[] };
@@ -13,7 +15,6 @@ const istMinutes = (date: Date) => {
     const shifted = new Date(date.getTime() + IST_OFFSET_MS);
     return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
 };
-const LATE_GRACE_MIN = 10;
 const MAX_DAYS = 366;
 
 const range = (query: { from?: string; to?: string }) => {
@@ -167,12 +168,11 @@ async function staffReport(gymId: string, from: Date, to: Date): Promise<Report>
             for (let i = 0; i + 1 < times.length; i += 2) minutes += (times[i + 1].getTime() - times[i].getTime()) / 60_000;
         }
         let absent = 0;
-        const joined = istDay(person.createdAt);
         for (let t = from.getTime(); t < to.getTime(); t += 86_400_000) {
             const day = istDay(new Date(t));
-            if (day > today || day < joined) continue;
+            if (day > today || byDay.has(day)) continue;
             const weekday = new Date(`${day}T12:00:00.000+05:30`).getUTCDay();
-            if (!person.weekOffs.includes(weekday) && !byDay.has(day)) absent += 1;
+            if (!person.weekOffs.includes(weekday) && absenceDue(shiftStart, person.createdAt, day)) absent += 1;
         }
         return {
             name: person.name,
@@ -242,6 +242,12 @@ const REPORTS: Record<string, (gymId: string, from: Date, to: Date) => Promise<R
     checkins,
 };
 
+// Staff punches and reader check-ins are Max features: without them these reports would be empty or all "absent".
+const REPORT_FEATURES: Record<string, Feature> = {
+    "staff-attendance": "biometric",
+    checkins: "biometric",
+};
+
 export async function reportRoutes(fastify: any) {
     fastify.addHook("onRequest", fastify.authenticate);
 
@@ -249,6 +255,8 @@ export async function reportRoutes(fastify: any) {
         const { kind } = request.params as { kind: string };
         const build = REPORTS[kind];
         if (!build) return reply.status(404).send({ success: false, message: "Unknown report" });
+        const feature = REPORT_FEATURES[kind];
+        if (feature && !hasPlanFeature(request, feature)) return upgradeRequired(reply, feature);
         const window = range(request.query as { from?: string; to?: string });
         if (!window) return reply.status(400).send({ success: false, message: "Pick a date range of up to one year" });
         // Viewing any dates is free; downloading (PDF/CSV, built in the app) is the paid part.

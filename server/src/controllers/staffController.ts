@@ -8,6 +8,7 @@ import { addUtcDays, getISTMidnightToday, getNowIST, parseToISTMidnight } from "
 import { normalizePhone, parseShifts, parseWeekOffs } from "../utils/roles.js";
 import { legacyRoleFor } from "../utils/permissions.js";
 import { can, forbid, invalidateAccess } from "../services/access.js";
+import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
 
 type Session = { userId: string; gymId: string; role?: string };
 
@@ -19,7 +20,6 @@ const deny = (reply: FastifyReply, status: number, message: string) =>
 const APP_LINK = process.env.APP_DOWNLOAD_URL || "https://gymkarta.indieroots.in";
 const MAX_SHIFTS = 3;
 // A first punch this many minutes after shift start counts as late.
-const LATE_GRACE_MIN = 10;
 
 type StaffRow = typeof staff.$inferSelect;
 type RoleInfo = { id: string; key: string | null; name: string };
@@ -233,14 +233,16 @@ const minutesOf = (hhmm: string) => {
     return h * 60 + m;
 };
 
-// Day status for one staff member: off (week off), absent, in (odd punches), out, plus late flag.
+// Day status for one staff member: off (week off), absent, pending (shift not begun yet), in (odd punches), out,
+// plus a late flag.
 const dayStatus = (row: StaffRow, day: dayjs.Dayjs, punches: (typeof staffAttendance.$inferSelect)[]) => {
     const valid = punches.filter((p) => !p.voidedAt);
     const isOff = row.weekOffs.includes(day.day());
     const first = valid[0] ? getNowIST(valid[0].punchedAt) : null;
     const shiftStart = row.shifts[0]?.start;
     const late = !!(first && shiftStart && first.hour() * 60 + first.minute() > minutesOf(shiftStart) + LATE_GRACE_MIN);
-    const status = valid.length === 0 ? (isOff ? "off" : "absent") : valid.length % 2 === 1 ? "in" : "out";
+    const missing = isOff ? "off" : absenceDue(shiftStart, row.createdAt, day.format("YYYY-MM-DD")) ? "absent" : "pending";
+    const status = valid.length === 0 ? missing : valid.length % 2 === 1 ? "in" : "out";
     return { status, late, firstIn: valid[0]?.punchedAt ?? null, lastPunch: valid[valid.length - 1]?.punchedAt ?? null, punches: valid.length };
 };
 
