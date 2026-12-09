@@ -55,7 +55,7 @@ const templateParams = async (gymId: string, member: typeof members.$inferSelect
     if (!latest) return { gymName: gym?.name ?? "Gym", templates: result };
     const gymName = gym?.name ?? "Gym";
     if (latest.endDate >= today) {
-        const days = Math.round((latest.endDate.getTime() - today.getTime()) / DAY_MS);
+        const days = Math.floor((latest.endDate.getTime() - today.getTime()) / DAY_MS); // same count as the reminder job (dayjs diff)
         result.renewal = {
             params: [member.name, gymName, days, formatShortDate(latest.endDate)],
             preview: `Hi ${member.name}, your ${gymName} membership ends in ${days} day${days === 1 ? "" : "s"} (${formatShortDate(latest.endDate)}).`,
@@ -227,12 +227,13 @@ export async function chatRoutes(fastify: FastifyInstance) {
         const { gymName, templates } = await templateParams(gymId, member);
         const choice = templates[body.template as ChatTemplate];
         if (!choice) return reply.status(400).send({ success: false, message: "This template doesn't fit the client's current plan" });
-        const sent = await sendWhatsAppTemplate(toWhatsAppNumber(member.phoneNumber), body.template, choice.params, whatsappConfig(settings), gymName, {
+        const log = await sendWhatsAppTemplate(toWhatsAppNumber(member.phoneNumber), body.template, choice.params, whatsappConfig(settings), gymName, {
             gymId,
             clientId: member.id,
             sentByUserId: userId,
         });
-        if (!sent) return reply.status(502).send({ success: false, message: "WhatsApp did not accept the template" });
+        if (log?.status === "skipped") return reply.status(409).send({ success: false, message: `Not sent: ${log.summary?.replace(/^Skipped: /, "")}` });
+        if (!log || log.status === "failed") return reply.status(502).send({ success: false, message: log?.errorMessage || "WhatsApp did not accept the template" });
         return { success: true };
     });
 }

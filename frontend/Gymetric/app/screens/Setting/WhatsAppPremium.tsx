@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, ScrollView, Image, Linking, ViewStyle, TextStyle } from 'react-native'
+import { View, ScrollView, Linking, ViewStyle } from 'react-native'
 import { Screen } from '@/components/Screen'
 import { Text } from '@/components/Text'
 import { Header } from '@/components/Header'
@@ -7,125 +7,96 @@ import { Button } from '@/components/Button'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { useNavigation } from '@react-navigation/native'
-import { Bell, CheckCircle, Calendar, Zap, ArrowRight } from 'lucide-react-native'
+import { Bell, CalendarX, CheckCircle, MessageCircle, RefreshCw } from 'lucide-react-native'
+import { SUPPORT_PHONE, SUPPORT_PHONE_DISPLAY } from '@/utils/Constants'
 import { Ionicons } from '@expo/vector-icons'
 import { $styles } from '@/theme/styles'
 
-const FeatureItem = ({ icon, title, description }: { icon: any, title: string, description: string }) => {
-    const { themed, theme: { colors, spacing } } = useAppTheme()
+const FeatureItem = ({ icon, title, description }: { icon: React.ReactNode, title: string, description: string }) => {
+    const { themed, theme: { colors } } = useAppTheme()
     return (
         <View style={themed($featureItem)}>
-            <View style={themed($iconContainer)}>
-                {icon}
-            </View>
+            <View style={themed($iconContainer)}>{icon}</View>
             <View style={{ flex: 1 }}>
-                <Text preset="bold" style={{ marginBottom: 4 }}>{title}</Text>
-                <Text size="xs" style={{ color: colors.textDim }}>{description}</Text>
+                <Text weight="semiBold" size="sm" style={{ lineHeight: 20 }}>{title}</Text>
+                <Text size="xs" style={{ color: colors.textDim, lineHeight: 18 }}>{description}</Text>
             </View>
         </View>
     )
 }
 
+const CONNECT_MESSAGE = 'Hi GymKarta team, please help me connect WhatsApp for my gym.'
+
+// Reached only by gyms whose plan includes WhatsApp but whose number isn't connected yet. The GymKarta team
+// connects the number, so this page explains what turns on and how to reach them.
 export const WhatsAppPremium = () => {
     const { themed, theme: { colors, spacing } } = useAppTheme()
     const navigation = useNavigation<any>()
 
     const features = [
-        {
-            icon: <Bell size={24} color={colors.primary} />,
-            title: "Automated Reminders",
-            description: "Send automated payment reminders to clients via WhatsApp."
-        },
-        {
-            icon: <Ionicons name="logo-whatsapp" size={24} color={colors.primary} />,
-            title: "Welcome Messages",
-            description: "Automatically welcome new clients instantly after registration."
-        },
-        {
-            icon: <Calendar size={24} color={colors.primary} />,
-            title: "Attendance Alerts",
-            description: "Notify clients about expired memberships and renewals."
-        },
-        {
-            icon: <Zap size={24} color={colors.primary} />,
-            title: "Professional Branding",
-            description: "Use your own Business WhatsApp Account for all communications."
-        }
+        { icon: <Ionicons name="logo-whatsapp" size={20} color={colors.primary} />, title: 'Welcome message', description: 'Sent when a new client joins.' },
+        { icon: <RefreshCw size={20} color={colors.primary} />, title: 'Renewal message', description: 'Sent when a membership is renewed.' },
+        { icon: <Bell size={20} color={colors.primary} />, title: 'Reminder before the plan ends', description: 'Sent before a membership ends, so clients renew on time.' },
+        { icon: <CalendarX size={20} color={colors.primary} />, title: 'Expiry message', description: 'Sent the day a membership ends.' },
+        { icon: <MessageCircle size={20} color={colors.primary} />, title: 'Chat in the app', description: 'Read replies and answer clients from GymKarta.' },
     ]
+
+    const messageUs = () =>
+        Linking.openURL(`https://wa.me/${SUPPORT_PHONE.replace(/\D/g, '')}?text=${encodeURIComponent(CONNECT_MESSAGE)}`)
+            .catch(() => Linking.openURL(`tel:${SUPPORT_PHONE}`))
 
     return (
         <Screen preset="fixed" contentContainerStyle={[$styles.flex1]} safeAreaEdges={["bottom"]}>
             <Header
-                title="Premium Integration"
+                title="Connect WhatsApp"
                 leftIcon="caretLeft"
                 onLeftPress={() => navigation.goBack()}
                 backgroundColor={colors.surface}
                 safeAreaTop
             />
-            <ScrollView contentContainerStyle={{ padding: spacing.md }}>
+            <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xl }}>
                 <View style={themed($heroSection)}>
                     <View style={themed($heroIconWrapper)}>
-                        <Ionicons name="logo-whatsapp" size={48} color="#fff" />
+                        <Ionicons name="logo-whatsapp" size={40} color="#fff" />
                     </View>
-                    <Text preset="heading" style={{ textAlign: 'center', marginBottom: spacing.xs }}>
-                        WhatsApp Business API
-                    </Text>
-                    <Text preset="subheading" style={{ textAlign: 'center', color: colors.textDim }}>
-                        Automate your gym communication
+                    <Text weight="bold" size="lg" style={{ textAlign: 'center' }}>WhatsApp is on your plan</Text>
+                    <Text size="sm" style={{ textAlign: 'center', color: colors.textDim, marginTop: spacing.xxs }}>
+                        Our team connects your business number for you. It usually takes a day.
                     </Text>
                 </View>
 
                 <View style={themed($featuresSection)}>
-                    <Text preset="bold" style={{ marginBottom: spacing.md, fontSize: 18 }}>
-                        Why Upgrade?
-                    </Text>
-                    {features.map((feature, index) => (
-                        <FeatureItem key={index} {...feature} />
-                    ))}
+                    <Text size="xxs" weight="semiBold" style={{ color: colors.textDim, letterSpacing: 0.8, marginBottom: spacing.sm }}>ONCE CONNECTED</Text>
+                    {features.map((feature) => <FeatureItem key={feature.title} {...feature} />)}
                 </View>
 
                 <View style={themed($requirementsSection)}>
-                    <Text preset="bold" style={{ marginBottom: spacing.sm }}>Requirements:</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs }}>
-                        <CheckCircle size={16} color={colors.success} style={{ marginRight: 8 }} />
-                        <Text size="xs">Active Facebook Business Manager Account</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <CheckCircle size={16} color={colors.success} style={{ marginRight: 8 }} />
-                        <Text size="xs">Phone Number (not used on WhatsApp App)</Text>
-                    </View>
+                    <Text size="xxs" weight="semiBold" style={{ color: colors.textDim, letterSpacing: 0.8, marginBottom: spacing.xs }}>YOU'LL NEED</Text>
+                    {['A Facebook Business Manager account', 'A phone number that isn\'t on the WhatsApp app'].map((item) => (
+                        <View key={item} style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs }}>
+                            <CheckCircle size={16} color={colors.success} style={{ marginRight: 8 }} />
+                            <Text size="xs" style={{ flex: 1 }}>{item}</Text>
+                        </View>
+                    ))}
                 </View>
 
-                <View style={{ marginTop: spacing.xl, marginBottom: spacing.xl }}>
-                    <Text size="xs" style={{ textAlign: 'center', marginBottom: spacing.md, color: colors.textDim }}>
-                        Setup requires manual verification and configuration. Our team will guide you through the process.
-                    </Text>
-                    <Button
-                        title="Contact Setup Team"
-                        variant="primary"
-                        onPress={() => navigation.navigate("Help Center")}
-                        RightAccessory={() => <ArrowRight size={20} color="white" style={{ marginLeft: 8 }} />}
-                    />
-                </View>
+                <Button title="Message us on WhatsApp" variant="primary" onPress={messageUs} style={{ marginTop: spacing.lg }} />
+                <Button title={`Call ${SUPPORT_PHONE_DISPLAY}`} variant="outline" onPress={() => Linking.openURL(`tel:${SUPPORT_PHONE}`)} style={{ marginTop: spacing.xs }} />
             </ScrollView>
         </Screen>
     )
 }
 
-const $container: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-    paddingHorizontal: spacing.md,
-})
-
 const $heroSection: ThemedStyle<ViewStyle> = ({ spacing, colors }) => ({
     alignItems: 'center',
-    marginTop: spacing.xl,
-    marginBottom: spacing.xl,
+    marginTop: spacing.md,
+    marginBottom: spacing.lg,
 })
 
 const $heroIconWrapper: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: '#25D366', // WhatsApp Green
     justifyContent: 'center',
     alignItems: 'center',

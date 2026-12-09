@@ -26,6 +26,16 @@ export const toWhatsAppNumber = (phone: string) => {
     return digits.length === 10 ? `91${digits}` : digits;
 };
 
+// Test guard: when WHATSAPP_ONLY_TO is set (comma-separated numbers, may be empty), any other recipient is logged as
+// skipped instead of messaged, so a local copy of a real gym's WhatsApp can't reach its clients. Unset in production.
+const TEST_SKIP_REASON = 'Skipped: test mode, number not on WHATSAPP_ONLY_TO';
+const blockedRecipient = (to: string) => {
+    const only = process.env.WHATSAPP_ONLY_TO;
+    if (only === undefined) return false;
+    const allowed = only.split(',').map((n) => n.trim()).filter(Boolean).map(toWhatsAppNumber);
+    return !allowed.includes(toWhatsAppNumber(to));
+};
+
 export const sendWhatsAppTemplate = async (
     to: string,
     templateName: string,
@@ -38,17 +48,13 @@ export const sendWhatsAppTemplate = async (
     // Automatic messages (welcome, renewal, expiry, reminders) all pass here; each send costs money, so the plan is checked.
     if (!logContext?.gymId) return;
     if (!(await hasFeature(logContext.gymId, 'whatsapp'))) {
-        await logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, "Skipped: WhatsApp is not on this gym's plan");
-        return;
+        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, "Skipped: WhatsApp is not on this gym's plan");
+    }
+    if (blockedRecipient(to)) {
+        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, TEST_SKIP_REASON);
     }
     if (IMAGE_HEADER_TEMPLATES.has(templateName) && !whatsapp?.headerImageUrl) {
-        await logSkippedWhatsApp(
-            logContext.gymId,
-            logContext.clientId || '',
-            templateName,
-            'Skipped: welcome image is not uploaded'
-        );
-        return;
+        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, 'Skipped: welcome image is not uploaded');
     }
     try {
         const url = `https://graph.facebook.com/v22.0/${whatsapp?.phoneNumberId}/messages`;
@@ -89,41 +95,52 @@ export const sendWhatsAppTemplate = async (
             headers: { Authorization: `Bearer ${whatsapp?.accessToken}` }
         });
 
-        if (logContext?.gymId) {
-            await insertLog({
-                gymId: logContext.gymId,
-                clientId: logContext.clientId,
-                phone: to,
-                template: templateName,
-                status: 'queued',
-                summary,
-                providerMessageId: response.data?.messages?.[0]?.id,
-                sentByUserId: logContext.sentByUserId,
-            });
-        }
-
-        return response.data;
+        const [log] = await insertLog({
+            gymId: logContext.gymId,
+            clientId: logContext.clientId,
+            phone: to,
+            template: templateName,
+            status: 'queued',
+            summary,
+            providerMessageId: response.data?.messages?.[0]?.id,
+            sentByUserId: logContext.sentByUserId,
+        });
+        return log;
     } catch (error: any) {
         console.error("WhatsApp Error:", error.response?.data || error.message);
-        if (logContext?.gymId) {
-            const { errorCode, errorMessage } = graphErrorFromAxios(error);
-            await insertLog({
-                gymId: logContext.gymId,
-                clientId: logContext.clientId,
-                phone: to,
-                template: templateName,
-                status: 'failed',
-                summary,
-                errorCode,
-                errorMessage,
-                sentByUserId: logContext.sentByUserId,
-            }).catch((logError) => console.error('WhatsApp log insert failed:', logError));
-        }
+        const { errorCode, errorMessage } = graphErrorFromAxios(error);
+        const [log] = await insertLog({
+            gymId: logContext.gymId,
+            clientId: logContext.clientId,
+            phone: to,
+            template: templateName,
+            status: 'failed',
+            summary,
+            errorCode,
+            errorMessage,
+            sentByUserId: logContext.sentByUserId,
+        }).catch((logError) => {
+            console.error('WhatsApp log insert failed:', logError);
+            return [undefined];
+        });
+        return log;
     }
 };
 
 // Free-form text is only accepted by Meta within 24 hours of the client's last message.
 export const sendWhatsAppText = async (to: string, text: string, whatsapp: any, logContext: LogContext) => {
+    if (blockedRecipient(to)) {
+        const [log] = await insertLog({
+            gymId: logContext.gymId,
+            clientId: logContext.clientId,
+            phone: to,
+            body: text,
+            status: 'skipped',
+            summary: TEST_SKIP_REASON,
+            sentByUserId: logContext.sentByUserId,
+        });
+        return log;
+    }
     try {
         const response = await axios.post(
             `https://graph.facebook.com/v22.0/${whatsapp?.phoneNumberId}/messages`,
@@ -165,11 +182,12 @@ export const logSkippedWhatsApp = async (
     templateName: string,
     reason: string
 ) => {
-    await insertLog({
+    const [log] = await insertLog({
         gymId,
         clientId,
         template: templateName,
         status: 'skipped',
         summary: reason,
     });
+    return log;
 };

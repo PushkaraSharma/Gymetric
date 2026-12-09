@@ -188,6 +188,8 @@ const Home = () => {
 
   // A gym with no clients yet sees the setup checklist instead of a dashboard full of zeros.
   const newGym = isOwner && !!summary && (summary.totalClients ?? 0) === 0
+  // Plan and gym info can arrive after fetchData decided to show the banner, so connection is re-checked here.
+  const bannerVisible = showBanner && !hasWhatsapp && !newGym
 
   const quickActions: QuickAction[] = [
     ...(can('clients.create') ? [{ key: 'add', label: 'Add client', icon: UserPlus, onPress: () => navigate('Add Client') }] : []),
@@ -226,7 +228,7 @@ const Home = () => {
             </View>
           ) : (
             <>
-              {showBanner && !newGym && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
+              {bannerVisible && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
 
               {isOwner ? (
                 <GetStartedCard
@@ -276,7 +278,7 @@ const Home = () => {
               )}
 
               {/* One sales message at a time: the WhatsApp banner wins while it shows. */}
-              {(summary?.expiringIn7Days ?? 0) > 0 && !showBanner ? (
+              {(summary?.expiringIn7Days ?? 0) > 0 && !bannerVisible ? (
                 <UpsellCard
                   place="home_expiring"
                   feature="whatsapp"
