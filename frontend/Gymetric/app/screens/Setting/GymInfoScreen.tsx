@@ -61,7 +61,7 @@ const GymInfoScreen = () => {
       label={label}
       containerStyle={{ marginBottom: spacing.md }}
       autoCorrect={false}
-      LeftAccessory={() => <Icon size={18} color={colors.textDim} style={{ marginLeft: spacing.sm, alignSelf: 'center' }} />}
+      LeftAccessory={() => <Icon size={18} color={colors.textDim} style={{ alignSelf: 'center' }} />}
       {...extra}
     />
   )
