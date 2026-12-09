@@ -10,6 +10,7 @@ import { ClientOnBoardingType, MembershipRenewType } from '@/utils/types'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
 import { Check, Wallet, AlertCircle } from 'lucide-react-native'
 import { formatDate } from 'date-fns'
+import { membershipEndDate } from '@/utils/membershipEnd'
 import { usePermission } from '@/utils/permissions'
 
 type Props = {
@@ -59,6 +60,8 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
 
     const balanceDue = Math.max(0, (form.amount || 0) - (form.amountReceived || 0))
     const startLabel = 'startDate' in form && form.startDate ? formatDate(form.startDate, 'dd MMM yyyy') : null
+    // Shown before charging so the owner can check the term; starts today when no date was picked.
+    const endDate = membershipEndDate(new Date(('startDate' in form && form.startDate) || Date.now()), selectedMembership)
 
     return (
         <View>
@@ -77,6 +80,12 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                     <View style={themed($summaryRow)}>
                         <Text size="sm" style={{ color: colors.textDim }}>Starts</Text>
                         <Text weight="medium" size="sm">{startLabel}</Text>
+                    </View>
+                )}
+                {endDate && (
+                    <View style={themed($summaryRow)}>
+                        <Text size="sm" style={{ color: colors.textDim }}>Ends</Text>
+                        <Text weight="medium" size="sm">{formatDate(endDate, 'dd MMM yyyy')}</Text>
                     </View>
                 )}
                 <View style={themed($summaryRow)}>

@@ -45,6 +45,7 @@ const CreateClient = () => {
     const [validNumber, setValidNumber] = useState<boolean>(true)
     const [duplicateNo, setDuplicateNo] = useState<string>('')
     const [isNoMembershipModalVisible, setIsNoMembershipModalVisible] = useState(false)
+    const [noActivePlans, setNoActivePlans] = useState(false)
     const navigation = useNavigation<any>()
 
     const translateX = useSharedValue(0)
@@ -118,11 +119,13 @@ const CreateClient = () => {
     const getMemberships = async () => {
         const response = await api.allMemberships()
         if (response.kind === 'ok') {
-            if (response.data.length === 0) {
+            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }))
+            // No plans yet, or every plan switched off: either way there is nothing to sell.
+            if (activePlans.length === 0) {
+                setNoActivePlans(response.data.length > 0)
                 setIsNoMembershipModalVisible(true)
                 return
             }
-            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }))
             const firstMem = activePlans?.[0]
             setSelectedMembership([firstMem])
             handleForm('amount', firstMem?.price)
@@ -236,12 +239,12 @@ const CreateClient = () => {
 
             <CustomModal
                 visible={isNoMembershipModalVisible}
-                title="Add your plans first"
-                message="Every client joins on a plan. Set your prices once and you'll come straight back here."
-                confirmText="Add plans"
+                title={noActivePlans ? "All your plans are off" : "Add your plans first"}
+                message={noActivePlans ? "Turn on a plan in Memberships to add clients on it." : "Every client joins on a plan. Set your prices once and you'll come straight back here."}
+                confirmText={noActivePlans ? "Open plans" : "Add plans"}
                 cancelText="Not now"
                 onCancel={() => { setIsNoMembershipModalVisible(false); goBack() }}
-                onConfirm={() => { setIsNoMembershipModalVisible(false); navigation.replace("Starter Plans", { next: "Add Client" }) }}
+                onConfirm={() => { setIsNoMembershipModalVisible(false); navigation.replace(noActivePlans ? "Memberships" : "Starter Plans", noActivePlans ? undefined : { next: "Add Client" }) }}
             />
         </Screen>
     )

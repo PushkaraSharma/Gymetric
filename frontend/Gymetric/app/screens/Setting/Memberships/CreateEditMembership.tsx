@@ -8,7 +8,7 @@ import { Button } from '@/components/Button'
 import { Ionicons } from '@expo/vector-icons'
 import { TextField } from '@/components/TextField'
 import { useAppDispatch, useAppSelector } from '@/redux/Hooks'
-import { selectLoading, setGymInfo, setLoading } from '@/redux/state/GymStates'
+import { selectLoading, setLoading } from '@/redux/state/GymStates'
 import { ThemedStyle } from '@/theme/types'
 import { useAppTheme } from '@/theme/context'
 import { api } from '@/services/Api'
@@ -80,7 +80,7 @@ const CreateEditMembership = ({ navigation, route }: any) => {
     dispatch(setLoading({ loading: true }));
     const response = membership ? await api.updateMembership(body) : await api.createMembership(body);
     if (response.kind === 'ok') {
-      dispatch(setGymInfo({ gymInfo: response.data }));
+      api.gymInfo();
       Toast.show({ type: 'success', text1: `Membership ${membership ? 'updated' : 'created'} successfully` });
       if (!membership) {
         trackEvent(AnalyticsEvents.MEMBERSHIP_PLAN_CREATED);
@@ -219,8 +219,8 @@ const CreateEditMembership = ({ navigation, route }: any) => {
       </View>
       <CustomModal
         visible={isDeleteModalVisible}
-        title="Delete Membership"
-        message={`Are you sure you want to delete this membership plan?\nThis action cannot be undone.`}
+        title="Delete plan"
+        message={`Delete ${membership?.planName ?? 'this plan'}? If any client has bought it, it's switched off instead, so their memberships stay as they are.`}
         confirmText="Delete"
         cancelText="Cancel"
         type="destructive"
@@ -230,8 +230,10 @@ const CreateEditMembership = ({ navigation, route }: any) => {
           dispatch(setLoading({ loading: true }));
           const response = await api.deleteMembership(membership._id);
           if (response.kind === 'ok') {
-            dispatch(setGymInfo({ gymInfo: response.data }));
-            Toast.show({ type: 'success', text1: 'Membership deleted successfully' });
+            api.gymInfo();
+            // The server keeps (and switches off) a plan that clients bought; it's then still in the list.
+            const kept = Array.isArray(response.data) && response.data.some((p: any) => p._id === membership._id);
+            Toast.show({ type: 'success', text1: kept ? 'Plan switched off' : 'Plan deleted', text2: kept ? 'Clients on it keep their memberships.' : undefined });
             goBack();
           }
           dispatch(setLoading({ loading: false }));

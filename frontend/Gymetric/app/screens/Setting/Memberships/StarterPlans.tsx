@@ -8,8 +8,6 @@ import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
-import { useAppDispatch } from '@/redux/Hooks'
-import { setGymInfo } from '@/redux/state/GymStates'
 import { api } from '@/services/Api'
 import { goBack } from '@/navigators/navigationUtilities'
 import { trackEvent, AnalyticsEvents } from '@/services/analyticsService'
@@ -31,7 +29,6 @@ const StarterPlans = () => {
     const { theme: { colors, spacing }, themed } = useAppTheme()
     const navigation = useNavigation<any>()
     const route = useRoute<any>()
-    const dispatch = useAppDispatch()
     const next: string | undefined = route.params?.next
     const [prices, setPrices] = useState<Record<string, string>>({})
     const [saving, setSaving] = useState(false)
@@ -56,9 +53,10 @@ const StarterPlans = () => {
             })
             if (response.kind !== 'ok') break
             added++
-            dispatch(setGymInfo({ gymInfo: response.data }))
             trackEvent(AnalyticsEvents.MEMBERSHIP_PLAN_CREATED)
         }
+        // Plan endpoints answer with the plan, not gym info: reload gym info once all are in.
+        if (added) api.gymInfo()
         setSaving(false)
         if (!added) return
         Toast.show({ type: 'success', text1: added === 1 ? 'Plan added' : `${added} plans added` })

@@ -41,6 +41,7 @@ const RenewMembership = ({ route }: any) => {
     const [form, setForm] = useState<ClientOnBoardingType>({ primaryDetails: { id: client?._id, name: client?.name, phoneNumber: client?.phoneNumber, gender: client?.gender }, amount: 0, amountReceived: 0, method: 'Cash', startDate: newStartDate, dependents: [] });
     const Steps = ["Membership", "Payment"] as STEPS[];
     const [currentStep, setCurrentStep] = useState<STEPS>("Membership");
+    const [noActivePlans, setNoActivePlans] = useState(false);
     const [memberships, setMemberships] = useState<{ [key: string]: any }[]>([]);
     const [selectedMembership, setSelectedMembership] = useState<{ [key: string]: any }[]>([]);
     const [duplicateNo, setDuplicateNo] = useState<string>('');
@@ -123,6 +124,7 @@ const RenewMembership = ({ route }: any) => {
         const response = await api.allMemberships();
         if (response.kind === 'ok') {
             const memberships = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }));
+            if (memberships.length === 0) return setNoActivePlans(true);
             const defaultMem = memberships.find((item: any) => item._id === client?.activeMembership?.planId) ?? memberships?.[0];
             setSelectedMembership([defaultMem]);
             handleForm('amount', defaultMem?.price);
@@ -175,6 +177,16 @@ const RenewMembership = ({ route }: any) => {
                     setDatePicker(false);
                 }}
                 onCancel={() => setDatePicker(false)}
+            />
+            <ConfirmationModal
+                visible={noActivePlans}
+                variant="warning"
+                title="No plans to renew on"
+                message="All your plans are switched off. Turn one on in Memberships, then renew."
+                cancelText="Not now"
+                confirmText="Open plans"
+                onClose={() => { setNoActivePlans(false); goBack(); }}
+                onConfirm={() => { setNoActivePlans(false); navigation.replace('Memberships'); }}
             />
             <ConfirmationModal
                 visible={showLapseModal}

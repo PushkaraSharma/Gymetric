@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { packages } from '../db/schema.js';
+import { memberships, packages } from '../db/schema.js';
 import { serializePlan } from '../db/serializers.js';
 import { validId } from '../db/queries.js';
 
@@ -84,13 +84,17 @@ export const deleteMembership = async (request: any, reply: any) => {
     try {
         const gymId = request.user.gymId;
         const id = validId(request.query?.id);
-        const [deleted] = id
-            ? await db.delete(packages).where(and(eq(packages.id, id), eq(packages.branchId, gymId))).returning()
-            : [];
-        if (!deleted) {
+        const where = id ? and(eq(packages.id, id), eq(packages.branchId, gymId)) : undefined;
+        const [plan] = where ? await db.select({ id: packages.id }).from(packages).where(where).limit(1) : [];
+        if (!plan) {
             return reply.status(404).send({ success: false, message: 'Membership not found or unauthorized' });
         }
-        return reply.send({ success: true, data: await listPlans(gymId) });
+        // A plan someone bought stays, switched off (as in CoreWave): editing those memberships looks the plan up again.
+        const [sold] = await db.select({ id: memberships.id }).from(memberships)
+            .where(and(eq(memberships.branchId, gymId), eq(memberships.packageId, plan.id))).limit(1);
+        if (sold) await db.update(packages).set({ active: false }).where(where!);
+        else await db.delete(packages).where(where!);
+        return reply.send({ success: true, archived: !!sold, data: await listPlans(gymId) });
     } catch (error: any) {
         request.log.error(error);
         return reply.status(500).send({ success: false, error: error.message });

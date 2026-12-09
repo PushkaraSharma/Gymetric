@@ -12,7 +12,8 @@ import { SelectField } from '@/components/SelectField'
 import { spacing } from '@/theme/spacing'
 import { ThemedStyle } from '@/theme/types'
 import DateTimePickerModal from 'react-native-modal-datetime-picker'
-import { format } from 'date-fns'
+import { format, startOfDay } from 'date-fns'
+import { membershipEndDate } from '@/utils/membershipEnd'
 import Toast from 'react-native-toast-message'
 import { CustomModal } from '@/components/CustomModal'
 import { $styles } from '@/theme/styles'
@@ -42,11 +43,28 @@ const EditMembershipScreen = ({ route }: any) => {
         })
     }, [])
 
+    // A different plan brings its own length: move the end date to match (it can still be changed by hand).
+    const choosePlan = (plan: any[]) => {
+        setSelectedPlan(plan)
+        const end = membershipEndDate(startDate, plan[0])
+        if (plan[0]?._id !== membership.planId && end) setEndDate(end)
+    }
+
+    // Checked before the confirm dialog opens, so a wrong value never gets as far as "Confirm".
+    const problem = () => {
+        const amount = Number(totalAmount)
+        if (startOfDay(endDate) < startOfDay(startDate)) return 'End date is before the start date'
+        if (totalAmount.trim() === '' || !Number.isFinite(amount) || amount < 0) return 'Enter the total amount'
+        if (!reason.trim()) return 'Reason is required'
+        return null
+    }
+    const askConfirm = () => {
+        const message = problem()
+        if (message) Toast.show({ type: 'error', text1: message })
+        else setShowConfirm(true)
+    }
+
     const handleSave = async () => {
-        if (!reason.trim()) {
-            Toast.show({ type: 'error', text1: 'Reason is required' })
-            return
-        }
         setLoading(true)
         const response = await api.amendMembership({
             clientId: client._id,
@@ -71,7 +89,7 @@ const EditMembershipScreen = ({ route }: any) => {
                 <SelectField
                     label="Plan"
                     value={selectedPlan}
-                    onSelect={setSelectedPlan}
+                    onSelect={choosePlan}
                     options={memberships}
                     multiple={false}
                     labelKey="label"
@@ -83,8 +101,8 @@ const EditMembershipScreen = ({ route }: any) => {
                 <Button title={format(endDate, 'dd MMM yyyy')} variant="outline" onPress={() => setDatePicker('end')} style={{ marginBottom: spacing.md, backgroundColor: colors.surface }} />
                 <TextField
                     value={totalAmount}
-                    onChangeText={setTotalAmount}
-                    autoCapitalize="words"
+                    onChangeText={(val) => setTotalAmount(val.replace(/[^\d.]/g, ''))}
+                    autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType='number-pad'
                     label="Total Amount"
@@ -101,9 +119,9 @@ const EditMembershipScreen = ({ route }: any) => {
                     placeholder="Why is this being changed?"
                     returnKeyType="next"
                     style={{ minHeight: 80, textAlignVertical: 'top' }}
-                    onSubmitEditing={() => setShowConfirm(true)}
+                    onSubmitEditing={askConfirm}
                 />
-                <Button title="Save Changes" onPress={() => setShowConfirm(true)} style={{ marginTop: spacing.lg }} />
+                <Button title="Save Changes" onPress={askConfirm} style={{ marginTop: spacing.lg }} />
             </ScrollView>
 
             <DateTimePickerModal
