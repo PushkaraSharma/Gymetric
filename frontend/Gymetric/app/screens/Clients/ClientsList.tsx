@@ -30,7 +30,6 @@ import {
   Attention,
 } from '@/utils/clientFilters'
 import { usePermissions } from '@/utils/permissions'
-import CollectPaymentModal from './CollectPaymentModal'
 import { MembersSortSheet, MembersSortSheetRef } from '@/components/clients/MembersSortSheet'
 import { MembersFilterSheet, MembersFilterSheetRef } from '@/components/clients/MembersFilterSheet'
 
@@ -45,8 +44,6 @@ const ClientsList = ({ route }: any) => {
   const sortSheetRef = useRef<MembersSortSheetRef>(null)
   const filterSheetRef = useRef<MembersFilterSheetRef>(null)
   const can = usePermissions()
-  const [collectClient, setCollectClient] = useState<any>(null)
-  const [collectOpen, setCollectOpen] = useState(false)
 
   const [searchText, setSearchText] = useState('')
   const selectedFilter = (route?.params?.filter ?? 'All Clients') as StatusFilterId
@@ -147,7 +144,8 @@ const ClientsList = ({ route }: any) => {
     if (attention?.action === 'renew' && can('clients.renew'))
       return { label: 'Renew', onPress: () => navigate('Renew Membership', { client }) }
     if (attention?.action === 'collect' && can('clients.collect') && client.role !== 'dependent')
-      return { label: 'Collect', onPress: () => { setCollectClient(client); setCollectOpen(true) } }
+      // Collect opens on the client's profile, so the owner sees the dues and payments behind it.
+      return { label: 'Collect', onPress: () => navigate('Client Profile', { data: client, openCollect: true }) }
     return undefined
   }
 
@@ -257,13 +255,6 @@ const ClientsList = ({ route }: any) => {
           <Plus size={26} color={colors.background} />
         </Pressable>
       ) : null}
-
-      <CollectPaymentModal
-        visible={collectOpen}
-        client={collectClient}
-        onClose={() => setCollectOpen(false)}
-        onSuccess={() => getClients(false)}
-      />
 
       <MembersSortSheet ref={sortSheetRef} sortKey={sortKey} onSelect={setSortKey} />
       <MembersFilterSheet

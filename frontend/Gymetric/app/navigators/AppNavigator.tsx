@@ -50,6 +50,7 @@ import StaffProfileScreen from "@/screens/Setting/Staff/StaffProfileScreen"
 import EntranceScreen from "@/screens/Setting/EntranceScreen"
 import AttendanceScreen from "@/screens/Attendance/AttendanceScreen"
 import ReportsScreen from "@/screens/Reports/ReportsScreen"
+import ReportDetailScreen from "@/screens/Reports/ReportDetailScreen"
 import AccessControlScreen from "@/screens/Setting/Access/AccessControlScreen"
 import RoleScreen from "@/screens/Setting/Access/RoleScreen"
 import { trackScreenView } from "@/services/analyticsService"
@@ -126,6 +127,7 @@ const AppStack = () => {
               <Stack.Screen name="Entrance" component={EntranceScreen} />
               <Stack.Screen name="Attendance" component={AttendanceScreen} />
               <Stack.Screen name="Reports" component={ReportsScreen} />
+              <Stack.Screen name="Report Detail" component={ReportDetailScreen} />
               <Stack.Screen name="Staff" component={StaffScreen} />
               <Stack.Screen name="Staff Member" component={StaffFormScreen} />
               <Stack.Screen name="Staff Profile" component={StaffProfileScreen} />

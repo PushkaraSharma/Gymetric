@@ -1,6 +1,6 @@
 import { rupees } from '@/utils/money'
 import { Platform, Pressable, ScrollView, View, Linking, ViewStyle, Alert, StyleSheet } from 'react-native'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Screen } from '@/components/Screen'
 import { $styles } from '@/theme/styles'
 import { useAppTheme } from '@/theme/context'
@@ -19,7 +19,7 @@ import CollectPaymentModal from './CollectPaymentModal'
 import { ThemedStyle } from '@/theme/types'
 import { spacing } from '@/theme/spacing'
 import {
-    Wallet, Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight
+    Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight
 } from 'lucide-react-native'
 import { Header } from '@/components/Header'
 import { ImagePreviewModal } from '@/components/common/ImagePreviewModal'
@@ -64,6 +64,8 @@ const ClientDetails = ({ route }: any) => {
     const [showPause, setShowPause] = useState(false)
     const [loader, setLoader] = useState(false)
     const [showCollectModal, setShowCollectModal] = useState(false)
+    // Opened from a list's Collect button: show the collect dialog once the client (and balance) has loaded.
+    const openCollectOnLoad = useRef(!!route?.params?.openCollect)
     const [showImagePreview, setShowImagePreview] = useState(false)
     const [activity, setActivity] = useState<any[]>([])
     const [activeTab, setActiveTab] = useState<'Payments' | 'Activity' | 'History'>('Payments')
@@ -171,6 +173,12 @@ const ClientDetails = ({ route }: any) => {
         api.upgradeOptions(client._id).then((response) => setUpgradeOptions(response.kind === 'ok' ? response.data?.options?.length ?? 0 : 0))
     }, [mayUpgrade, client?._id, client?.activeMembership?._id])
     const canUpgrade = mayUpgrade && upgradeOptions > 0
+
+    useEffect(() => {
+        if (!openCollectOnLoad.current || !client) return
+        openCollectOnLoad.current = false
+        if (client.balance > 0 && can('clients.collect')) setShowCollectModal(true)
+    }, [client])
 
     const totalPaid = useMemo(() => {
         if (!client?.paymentHistory?.length) return 0
@@ -381,12 +389,7 @@ const ClientDetails = ({ route }: any) => {
                 {/* Quick actions */}
                 <View style={{ paddingHorizontal: spacing.md, marginBottom: spacing.md }}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-                        {can('clients.collect') && client?.balance > 0 && client?.role === 'primary' && (
-                            <Pressable style={themed($actionChip)} onPress={() => setShowCollectModal(true)}>
-                                <Wallet size={16} color={colors.primary} />
-                                <Text size="xs" weight="semiBold" style={{ marginLeft: 6, color: colors.primary }}>Collect</Text>
-                            </Pressable>
-                        )}
+                        {/* Collect lives on the Outstanding balance banner below, not repeated here. */}
                         {can('clients.renew') ? (
                             <Pressable
                                 style={themed($actionChip)}
@@ -528,12 +531,12 @@ const ClientDetails = ({ route }: any) => {
                 <View style={{ paddingHorizontal: spacing.md }}>
                     {activeTab === 'Payments' && (
                         <>
-                            {sortedPayments.length ? sortedPayments.map((payment: any, index: number) => {
+                            {sortedPayments.length ? <View style={themed($listCard)}>{sortedPayments.map((payment: any, index: number) => {
                                 const isPartial = payment?.remarks?.includes('Partial')
                                 return (
                                     <Pressable
                                         key={payment?._id ?? index}
-                                        style={[themed($listRow), index === 0 && { marginTop: 0 }]}
+                                        style={[themed($listRow), index > 0 && themed($listRowDivider)]}
                                         onPress={canFixPayments ? () => setEditingPayment(payment) : undefined}
                                         disabled={!canFixPayments}
                                         accessibilityHint={canFixPayments ? 'Edit or delete this payment' : undefined}
@@ -552,7 +555,7 @@ const ClientDetails = ({ route }: any) => {
                                         {canFixPayments ? <ChevronRight size={16} color={colors.textDim} style={{ marginLeft: 4 }} /> : null}
                                     </Pressable>
                                 )
-                            }) : (
+                            })}</View> : (
                                 <NoDataFound title="No Payments" msg="No payments recorded yet" />
                             )}
                         </>
@@ -578,7 +581,7 @@ const ClientDetails = ({ route }: any) => {
                                     })}
                                 </ScrollView>
                             ) : null}
-                            {visibleActivity.length ? visibleActivity.map((item, i) => {
+                            {visibleActivity.length ? <View style={themed($listCard)}>{visibleActivity.map((item, i) => {
                                 const isWhatsApp = item.activityType === 'WHATSAPP'
                                 const waStatus = item.status as string | undefined
                                 const waColors = waStatus === 'failed'
@@ -587,7 +590,7 @@ const ClientDetails = ({ route }: any) => {
                                         ? { bg: colors.successBackground, text: colors.success }
                                         : { bg: colors.surface, text: colors.textDim }
                                 return (
-                                <View key={i} style={[themed($listRow), i === 0 && { marginTop: 0 }]}>
+                                <View key={i} style={[themed($listRow), i > 0 && themed($listRowDivider)]}>
                                     <View style={[themed($rowIcon), { backgroundColor: colors.surface }]}>
                                         {isWhatsApp
                                             ? <Ionicons name="logo-whatsapp" size={16} color={colors.success} />
@@ -608,7 +611,7 @@ const ClientDetails = ({ route }: any) => {
                                     ) : null}
                                 </View>
                                 )
-                            }) : (
+                            })}</View> : (
                                 <NoDataFound title="No Activity" msg="No activity recorded yet" />
                             )}
                         </>
@@ -616,8 +619,8 @@ const ClientDetails = ({ route }: any) => {
 
                     {activeTab === 'History' && (
                         <>
-                            {pastMemberships.length ? pastMemberships.map((h: any, i: number) => (
-                                <View key={i} style={[themed($listRow), i === 0 && { marginTop: 0 }]}>
+                            {pastMemberships.length ? <View style={themed($listCard)}>{pastMemberships.map((h: any, i: number) => (
+                                <View key={i} style={[themed($listRow), i > 0 && themed($listRowDivider)]}>
                                     <View style={[themed($rowIcon), { backgroundColor: colors.surface }]}>
                                         <Calendar size={16} color={colors.textDim} />
                                     </View>
@@ -632,7 +635,7 @@ const ClientDetails = ({ route }: any) => {
                                         <Text weight="medium" size="sm">{rupees(h.totalAmount)}</Text>
                                     </View>
                                 </View>
-                            )) : (
+                            ))}</View> : (
                                 <NoDataFound title="No History" msg="No past memberships found" />
                             )}
                         </>
@@ -790,15 +793,23 @@ const $progressFill: ThemedStyle<ViewStyle> = () => ({
     borderRadius: 5,
 })
 
-const $listRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    flexDirection: 'row',
-    alignItems: 'center',
+const $listCard: ThemedStyle<ViewStyle> = ({ colors }) => ({
     backgroundColor: colors.surface,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
+})
+
+const $listRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: spacing.sm,
-    marginBottom: spacing.xs,
+})
+
+const $listRowDivider: ThemedStyle<ViewStyle> = ({ colors }) => ({
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
 })
 
 const $rowIcon: ThemedStyle<ViewStyle> = () => ({

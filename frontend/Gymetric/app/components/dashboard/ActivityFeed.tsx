@@ -41,15 +41,23 @@ export function ActivityFeed({ activities }: ActivityFeedProps) {
   }
 
   return (
-    <View style={$list}>
+    <View style={[themed($listCard), $list]}>
       {activities.map((activity, index) => (
-        <ActivityCard item={activity} key={activity._id || index} />
+        <ActivityCard item={activity} key={activity._id || index} grouped showDivider={index > 0} />
       ))}
     </View>
   )
 }
 
-export const ActivityCard = React.memo(({ item }: { item: ActivityItem }) => {
+interface ActivityCardProps {
+  item: ActivityItem
+  /** Render as a row inside a grouped card (no own border/background/margin). */
+  grouped?: boolean
+  /** Grouped only: draw a divider above this row. */
+  showDivider?: boolean
+}
+
+export const ActivityCard = React.memo(({ item, grouped, showDivider }: ActivityCardProps) => {
   const { themed, theme: { colors } } = useAppTheme()
 
   const ActivityIcons: { [key: string]: JSX.Element } = {
@@ -63,7 +71,7 @@ export const ActivityCard = React.memo(({ item }: { item: ActivityItem }) => {
   return (
     <MotiView from={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
       <Pressable
-        style={themed($activityCard)}
+        style={[themed($activityCard), grouped && themed($activityRow), grouped && showDivider && themed($activityRowDivider)]}
         onPress={() => item?.memberId && navigate('Client Profile', { data: { _id: item.memberId } })}
       >
         <View style={themed($activityIconWrapper)}>
@@ -88,6 +96,23 @@ export const ActivityCard = React.memo(({ item }: { item: ActivityItem }) => {
 })
 
 const $list: ViewStyle = { marginBottom: 20 }
+const $listCard: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.surface,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: colors.border,
+  overflow: 'hidden',
+})
+const $activityRow: ThemedStyle<ViewStyle> = () => ({
+  backgroundColor: 'transparent',
+  borderWidth: 0,
+  borderRadius: 0,
+  marginBottom: 0,
+})
+const $activityRowDivider: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderTopWidth: 1,
+  borderTopColor: colors.border,
+})
 const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.lg, alignItems: 'center' })
 const $emptyText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim, fontSize: 14 })
 const $activityCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
