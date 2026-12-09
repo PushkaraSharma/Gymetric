@@ -39,6 +39,7 @@ export type AppStackParamList = {
   "My Profile": undefined
   Plans: undefined
   "Upgrade Membership": { clientId: string }
+  "Membership Success": import("@/screens/Clients/MembershipSuccessScreen").MembershipSuccessParams
   Entrance: undefined
   Attendance: undefined
   Reports: undefined

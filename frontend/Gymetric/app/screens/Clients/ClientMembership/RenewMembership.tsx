@@ -21,9 +21,8 @@ import { format } from 'date-fns';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { DEVICE_WIDTH } from '@/utils/Constants';
 import { validateNextStep } from '@/utils/Helper';
-import { getAutoShareReceiptPreference } from '@/utils/receiptPreferences';
+import { useNavigation } from '@react-navigation/native';
 import { getRenewalStartDate, getRenewalStartDateNote } from '@/utils/renewalStartDate';
-import ShareReceiptModal from '@/components/ShareReceiptModal';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 
 const RenewMembership = ({ route }: any) => {
@@ -44,11 +43,9 @@ const RenewMembership = ({ route }: any) => {
     const [memberships, setMemberships] = useState<{ [key: string]: any }[]>([]);
     const [selectedMembership, setSelectedMembership] = useState<{ [key: string]: any }[]>([]);
     const [duplicateNo, setDuplicateNo] = useState<string>('');
-    const [showReceipt, setShowReceipt] = useState(false);
+    const navigation = useNavigation<any>();
     const [showLapseModal, setShowLapseModal] = useState(false);
     const [lapseAcknowledged, setLapseAcknowledged] = useState(false);
-    const [receiptClient, setReceiptClient] = useState<any>(null);
-    const [receiptPayment, setReceiptPayment] = useState<any>(null);
     const translateX = useSharedValue(0);
 
     const animatedStyle = useAnimatedStyle(() => ({
@@ -139,21 +136,20 @@ const RenewMembership = ({ route }: any) => {
         const response = await api.renewMembership(body);
         dispatch(setLoading({ loading: false }));
         if (response.kind == 'ok') {
-            Toast.show({ type: 'success', text1: 'Membership renewed successfully' });
             trackEvent(AnalyticsEvents.MEMBERSHIP_RENEWED);
             incrementActionAndReview();
-            if (getAutoShareReceiptPreference() && (form.amountReceived ?? 0) > 0) {
-                setReceiptClient(response.data);
-                setReceiptPayment({
-                    amount: form.amountReceived,
-                    method: form.method,
-                    date: new Date(),
-                    remarks: (form.amountReceived ?? 0) < (form.amount || 0) ? `Partial payment (₹${form.amountReceived} of ₹${form.amount})` : 'Membership renewal',
-                });
-                setShowReceipt(true);
-            } else {
-                goBack();
-            }
+            // The success screen shows what was sold and the receipt; it replaces this wizard.
+            navigation.replace('Membership Success', {
+                kind: 'renew',
+                clientId: form.primaryDetails?.id,
+                clientName: form.primaryDetails?.name ?? client?.name ?? '',
+                planName: selectedMembership?.[0]?.planName ?? '',
+                startDate: format(form.startDate, 'yyyy-MM-dd'),
+                total: form.amount || 0,
+                discount: form.discount || 0,
+                paid: form.amountReceived || 0,
+                method: form.method,
+            });
         }
     };
 
@@ -191,20 +187,6 @@ const RenewMembership = ({ route }: any) => {
                     setShowLapseModal(false);
                     setLapseAcknowledged(true);
                     moveStep('next');
-                }}
-            />
-            <ShareReceiptModal
-                visible={showReceipt}
-                onClose={() => {
-                    setShowReceipt(false);
-                    goBack();
-                }}
-                gym={gymInfo}
-                client={receiptClient || client}
-                payment={receiptPayment}
-                membership={{
-                    planName: selectedMembership?.[0]?.planName,
-                    startDate: form.startDate,
                 }}
             />
             <View style={{ flex: 1 }}>

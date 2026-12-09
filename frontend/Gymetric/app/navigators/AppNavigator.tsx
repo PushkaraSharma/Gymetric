@@ -42,6 +42,7 @@ import SeedDataScreen from "@/screens/Setting/SeedDataScreen"
 import MyProfileScreen from "@/screens/Profile/MyProfileScreen"
 import PlansScreen from "@/screens/Plans/PlansScreen"
 import UpgradeMembershipScreen from "@/screens/Clients/UpgradeMembershipScreen"
+import MembershipSuccessScreen from "@/screens/Clients/MembershipSuccessScreen"
 import StaffScreen from "@/screens/Setting/Staff/StaffScreen"
 import StaffFormScreen from "@/screens/Setting/Staff/StaffFormScreen"
 import StaffProfileScreen from "@/screens/Setting/Staff/StaffProfileScreen"
@@ -135,6 +136,7 @@ const AppStack = () => {
               />
               <Stack.Screen name="Plans" component={PlansScreen} />
               <Stack.Screen name="Upgrade Membership" component={UpgradeMembershipScreen} />
+              <Stack.Screen name="Membership Success" component={MembershipSuccessScreen} options={{ gestureEnabled: false }} />
             </Stack.Group>
           </>
         ) : (

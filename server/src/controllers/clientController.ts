@@ -46,19 +46,36 @@ interface OnboardingBody {
     paymentReceived?: boolean;
     amountReceived?: number;
     startDate?: string;
-    amount: number;
+    amount?: number;
+    discount?: number;
 }
 
 interface RenewalBody {
     id: string;
     planId: string;
     startDate: string;
-    amount: number;
+    amount?: number;
+    discount?: number;
     method: string;
     paymentReceived?: boolean;
     amountReceived?: number;
     dependents: any[];
 }
+
+// The bill is the plan's price minus a discount, and only bill.discount may give one (as in CoreWave).
+// Builds from before `discount` sent the final amount; a lower amount counts as a discount.
+const chargeFor = (request: FastifyRequest, plan: { price: number | null }, body: { amount?: number; discount?: number }) => {
+    const price = Math.round(plan.price ?? 0);
+    const discount = body.discount !== undefined && body.discount !== null
+        ? Math.round(Number(body.discount))
+        : Math.max(0, price - Math.round(Number(body.amount ?? price)));
+    if (!Number.isFinite(discount) || discount < 0) throw new HttpError(400, { success: false, message: 'Discount cannot be negative' });
+    if (discount > price) throw new HttpError(400, { success: false, message: `Discount cannot be more than the plan price of ₹${price}` });
+    if (discount > 0 && !can(request, 'bill.discount')) {
+        throw new HttpError(403, { success: false, message: "You can't give discounts. Ask the gym owner." });
+    }
+    return { amount: price - discount, discount };
+};
 
 type MemberInsert = typeof members.$inferInsert;
 
@@ -216,12 +233,13 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
     try {
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
-        const { primaryDetails, dependents = [], planId, method, paymentReceived, amountReceived, startDate, amount } = request.body;
+        const { primaryDetails, dependents = [], planId, method, paymentReceived, amountReceived, startDate } = request.body;
 
         const result = await db.transaction(async (tx) => {
             const plan = await findPackage(tx, planId);
             if (!plan) throw new HttpError(404, { success: false, error: "Membership not found" });
 
+            const { amount } = chargeFor(request, plan, request.body);
             const paymentResult = resolveAmountReceived(amount, amountReceived, paymentReceived);
             if (paymentResult.error) throw new HttpError(400, { success: false, error: paymentResult.error });
 
@@ -364,17 +382,18 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
     try {
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
-        const { id, planId, startDate, amount, method, paymentReceived, amountReceived, dependents = [] } = request.body;
+        const { id, planId, startDate, method, paymentReceived, amountReceived, dependents = [] } = request.body;
 
         const result = await db.transaction(async (tx) => {
-            const paymentResult = resolveAmountReceived(amount, amountReceived, paymentReceived);
-            if (paymentResult.error) throw new HttpError(400, { success: false, error: paymentResult.error });
-
             const primaryClient = await findMember(tx, id, gymId);
             const plan = await findPackage(tx, planId);
             if (!primaryClient || !plan) {
                 throw new HttpError(404, { success: false, message: `${!primaryClient ? 'Client' : 'Plan'} not found` });
             }
+
+            const { amount } = chargeFor(request, plan, request.body);
+            const paymentResult = resolveAmountReceived(amount, amountReceived, paymentReceived);
+            if (paymentResult.error) throw new HttpError(400, { success: false, error: paymentResult.error });
 
             const startValidation = validateMembershipStartDate(startDate);
             if (!startValidation.valid) throw new HttpError(400, { success: false, error: startValidation.error });

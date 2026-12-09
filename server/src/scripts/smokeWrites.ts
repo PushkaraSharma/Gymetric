@@ -256,6 +256,15 @@ async function run(app: FastifyInstance) {
     res = await call('POST', '/api/auth/login-password', { phoneNumber: '+919000000777', password: 'desk1234' }, '');
     const deskToken = res.body.data?.token as string;
     check(res.status === 200 && !!deskToken, 'staff logs in on Pro', res.body);
+    res = await call('POST', '/api/client/add', {
+        primaryDetails: { name: 'Desk Discount', phoneNumber: '9100000077' }, planId: monthly._id, method: 'cash', discount: 100,
+    }, deskToken);
+    check(res.status === 403, 'front desk cannot give a discount', res.body);
+    res = await call('POST', '/api/client/add', {
+        primaryDetails: { name: 'Owner Discount', phoneNumber: '9100000078' }, planId: monthly._id, method: 'cash', discount: 200, amountReceived: 0,
+    });
+    check(res.status < 300 && res.body.data?.balance === 1000, 'owner discount lowers the bill (1200 - 200)', res.body);
+    if (res.body.data?._id) await call('DELETE', `/api/client/delete?id=${res.body.data._id}`);
     await db.update(branches).set({ plan: 'free' }).where(eq(branches.id, gymId));
     invalidateAccess();
     invalidatePlan();
