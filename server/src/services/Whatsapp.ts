@@ -10,6 +10,19 @@ const TEXT_HEADER_TEMPLATES = new Set(['renewal', 'renewal_complete', 'expired']
 
 type LogContext = { gymId: string; clientId?: string; sentByUserId?: string };
 
+// Readable text of a template send, stored as the log body so chats show a sentence instead of raw values.
+// Mirrors the approved templates' meaning; the exact wording lives in each gym's Meta account.
+export const templateText = (templateName: string, params: (string | number | null | undefined)[]) => {
+    const [a, b, c, d, e] = params.map((p) => String(p ?? ''));
+    switch (templateName) {
+        case 'onboarding': return `Welcome to ${b}, ${a}! Your ${c} membership runs ${d} – ${e}.`;
+        case 'renewal': return `Hi ${a}, your ${b} membership ends in ${c} day${c === '1' ? '' : 's'} (${d}).`;
+        case 'renewal_complete': return `Hi ${a}, your ${b} membership is renewed: ${c} – ${d}.`;
+        case 'expired': return `Hi ${a}, your ${b} membership expired on ${c}.`;
+        default: return params.join(', ');
+    }
+};
+
 const insertLog = (values: Omit<typeof messageLogs.$inferInsert, 'branchId' | 'memberId'> & { gymId: string; clientId?: string }) => {
     const { gymId, clientId, ...rest } = values;
     return db.insert(messageLogs).values({
@@ -45,6 +58,7 @@ export const sendWhatsAppTemplate = async (
     logContext?: LogContext
 ) => {
     const summary = `${templateName}: ${bodyParams.join(', ')}`;
+    const body = templateText(templateName, bodyParams);
     // Automatic messages (welcome, renewal, expiry, reminders) all pass here; each send costs money, so the plan is checked.
     if (!logContext?.gymId) return;
     if (!(await hasFeature(logContext.gymId, 'whatsapp'))) {
@@ -100,6 +114,7 @@ export const sendWhatsAppTemplate = async (
             clientId: logContext.clientId,
             phone: to,
             template: templateName,
+            body,
             status: 'queued',
             summary,
             providerMessageId: response.data?.messages?.[0]?.id,
@@ -114,6 +129,7 @@ export const sendWhatsAppTemplate = async (
             clientId: logContext.clientId,
             phone: to,
             template: templateName,
+            body,
             status: 'failed',
             summary,
             errorCode,

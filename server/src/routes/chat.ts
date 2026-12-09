@@ -5,7 +5,7 @@ import { members, memberships, messageLogs, users } from "../db/schema.js";
 import { findBranch, findMember, findSettings } from "../db/queries.js";
 import { whatsappConfig } from "../db/serializers.js";
 import { requireFeature, requirePermission } from "../services/access.js";
-import { sendWhatsAppTemplate, sendWhatsAppText, toWhatsAppNumber } from "../services/Whatsapp.js";
+import { sendWhatsAppTemplate, sendWhatsAppText, templateText, toWhatsAppNumber } from "../services/Whatsapp.js";
 import { formatShortDate, getISTMidnightToday } from "../utils/timeUtils.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,19 +51,17 @@ const templateParams = async (gymId: string, member: typeof members.$inferSelect
         .orderBy(desc(memberships.endDate)).limit(1);
     const gym = await findBranch(db, gymId);
     const today = getISTMidnightToday();
-    const result: Partial<Record<ChatTemplate, { params: (string | number)[]; preview: string }>> = {};
+    const result: Partial<Record<ChatTemplate, { params: (string | number)[] }>> = {};
     if (!latest) return { gymName: gym?.name ?? "Gym", templates: result };
     const gymName = gym?.name ?? "Gym";
     if (latest.endDate >= today) {
         const days = Math.floor((latest.endDate.getTime() - today.getTime()) / DAY_MS); // same count as the reminder job (dayjs diff)
         result.renewal = {
             params: [member.name, gymName, days, formatShortDate(latest.endDate)],
-            preview: `Hi ${member.name}, your ${gymName} membership ends in ${days} day${days === 1 ? "" : "s"} (${formatShortDate(latest.endDate)}).`,
         };
     } else {
         result.expired = {
             params: [member.name, gymName, formatShortDate(latest.endDate)],
-            preview: `Hi ${member.name}, your ${gymName} membership expired on ${formatShortDate(latest.endDate)}.`,
         };
     }
     return { gymName, templates: result };
@@ -178,7 +176,7 @@ export async function chatRoutes(fastify: FastifyInstance) {
                 hasMore,
                 templates: (Object.keys(TEMPLATE_LABELS) as ChatTemplate[])
                     .filter((key) => templates[key])
-                    .map((key) => ({ key, label: TEMPLATE_LABELS[key], preview: templates[key]!.preview })),
+                    .map((key) => ({ key, label: TEMPLATE_LABELS[key], preview: templateText(key, templates[key]!.params) })),
                 messages: rows.reverse().map(({ log, senderName }) => ({
                     _id: log.id,
                     direction: log.direction,
