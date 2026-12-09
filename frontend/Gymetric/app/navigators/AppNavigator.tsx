@@ -18,6 +18,7 @@ import ClientDetails from "@/screens/Clients/ClientDetails"
 import UpdateClientbasicInfo from "@/screens/Clients/CreateUpdateClient/UpdateClientBasicInfo"
 import Memberships from "@/screens/Setting/Memberships/Memberships"
 import CreateEditMembership from "@/screens/Setting/Memberships/CreateEditMembership"
+import StarterPlans from "@/screens/Setting/Memberships/StarterPlans"
 import GymInfoScreen from "@/screens/Setting/GymInfoScreen"
 import Setting from "@/screens/Setting/Setting"
 import RenewMembership from "@/screens/Clients/ClientMembership/RenewMembership"
@@ -107,6 +108,7 @@ const AppStack = () => {
               <Stack.Group>
                 <Stack.Screen name="Memberships" component={Memberships} />
                 <Stack.Screen name="Create Edit Membership" component={CreateEditMembership} />
+                <Stack.Screen name="Starter Plans" component={StarterPlans} />
               </Stack.Group>
               <Stack.Screen name="Gym Info" component={GymInfoScreen} />
               <Stack.Screen name="Settings" component={Setting} />

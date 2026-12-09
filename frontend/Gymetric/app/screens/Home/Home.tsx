@@ -186,6 +186,9 @@ const Home = () => {
 
   const handleStatPress = (filter: string) => navigateToMembers(filter)
 
+  // A gym with no clients yet sees the setup checklist instead of a dashboard full of zeros.
+  const newGym = isOwner && !!summary && (summary.totalClients ?? 0) === 0
+
   const quickActions: QuickAction[] = [
     ...(can('clients.create') ? [{ key: 'add', label: 'Add client', icon: UserPlus, onPress: () => navigate('Add Client') }] : []),
     ...(can('clients.renew') ? [{ key: 'renew', label: 'Renew', icon: RefreshCw, onPress: () => navigate('Search Client', { intent: 'renew' }) }] : []),
@@ -204,6 +207,7 @@ const Home = () => {
           photo={viewer.photo}
           onAvatarPress={() => navigate('My Profile')}
           onNotificationsPress={() => setShowWhatsNew(true)}
+          greeting={newGym ? 'WELCOME' : undefined}
         />
 
         <View style={{ paddingHorizontal: theme.spacing.md }}>
@@ -222,15 +226,18 @@ const Home = () => {
             </View>
           ) : (
             <>
-              {showBanner && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
+              {showBanner && !newGym && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
 
               {isOwner ? (
                 <GetStartedCard
+                  gymId={gymInfo?._id}
                   totalClients={summary?.totalClients ?? 0}
                   hasMembershipPlans={hasMembershipPlans}
+                  hasLogo={!!gymInfo?.logo}
                 />
               ) : null}
 
+              {newGym ? null : (<>
               <View style={{ marginBottom: theme.spacing.md }}>
                 {canRevenue ? (
                   <RevenueCard
@@ -323,6 +330,7 @@ const Home = () => {
                   <RevenueTrendChart trends={summary?.revenueTrend ?? []} />
                 </>
               ) : null}
+              </>)}
 
               {hasWhatsapp && (
                 <WhatsAppWidget

@@ -235,12 +235,12 @@ const CreateClient = () => {
 
             <CustomModal
                 visible={isNoMembershipModalVisible}
-                title="No Memberships Found"
-                message="Create a membership plan before adding a member."
-                confirmText="Create"
-                cancelText="Go Back"
+                title="Add your plans first"
+                message="Every client joins on a plan. Set your prices once and you'll come straight back here."
+                confirmText="Add plans"
+                cancelText="Not now"
                 onCancel={() => { setIsNoMembershipModalVisible(false); goBack() }}
-                onConfirm={() => { setIsNoMembershipModalVisible(false); goBack(); navigate("Memberships") }}
+                onConfirm={() => { setIsNoMembershipModalVisible(false); navigation.replace("Starter Plans", { next: "Add Client" }) }}
             />
         </Screen>
     )

@@ -66,13 +66,14 @@ const Memberships = () => {
                     {
                         memberships.length > 0 ?
                             memberships.map((mem: any, index: number) => <MembershipCards key={index} item={mem} />) :
-                            <View style={{ marginTop: DEVICE_HEIGHT * 0.25 }}>
-                                <NoDataFound title='No memberships' msg='Please create membership plans' />
+                            <View style={{ marginTop: DEVICE_HEIGHT * 0.2, alignItems: 'center', gap: spacing.md }}>
+                                <NoDataFound title='No plans yet' msg='Add the plans you sell, like Monthly or Yearly, with their prices.' />
+                                <Button title='Add common plans' variant='outline' onPress={() => navigate('Starter Plans')} style={{ minWidth: 200 }} />
                             </View>
                     }
                 </ScrollView>
                 <View style={themed($footer)}>
-                    <Button title={'Add New Membership'} variant="primary" LeftAccessory={() => <FontAwesome6 name='circle-plus' size={20} color={colors.white} style={{ marginRight: 10 }} />} onPress={() => { navigate('Create Edit Membership') }} />
+                    <Button title={'Add a plan'} variant="primary" LeftAccessory={() => <FontAwesome6 name='circle-plus' size={20} color={colors.white} style={{ marginRight: 10 }} />} onPress={() => { navigate('Create Edit Membership') }} />
                 </View>
             </View>
         </Screen>

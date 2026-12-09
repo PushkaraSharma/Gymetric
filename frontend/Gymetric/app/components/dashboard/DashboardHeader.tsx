@@ -12,9 +12,11 @@ interface DashboardHeaderProps {
   photo?: string | null
   onAvatarPress?: () => void
   onNotificationsPress?: () => void
+  /** Small label above the name; a brand-new gym gets a plain welcome. */
+  greeting?: string
 }
 
-export function DashboardHeader({ name, photo, onAvatarPress, onNotificationsPress }: DashboardHeaderProps) {
+export function DashboardHeader({ name, photo, onAvatarPress, onNotificationsPress, greeting = 'WELCOME BACK' }: DashboardHeaderProps) {
   const { themed, theme: { colors } } = useAppTheme()
 
   const avatar = (
@@ -37,7 +39,7 @@ export function DashboardHeader({ name, photo, onAvatarPress, onNotificationsPre
         avatar
       )}
       <View style={$headerText}>
-        <Text preset="default" style={themed($greetingLabel)} text="WELCOME BACK" />
+        <Text preset="default" style={themed($greetingLabel)} text={greeting} />
         <Text preset="default" style={themed($greeting)} text={name} />
       </View>
       {onNotificationsPress && (

@@ -152,10 +152,10 @@ export const PhoneLoginScreen = () => {
                     <Image source={isDark ? require("../../../assets/images/app-icon-dark.png") : require("../../../assets/images/app-icon.png")} style={styles.logo} />
                 </View>
                 <Text style={styles.title}>
-                    {storage.getBoolean("isFirstLaunch") ? "Let's Get Started!" : "What's your number?"}
+                    What's your number?
                 </Text>
                 <Text style={styles.subtitle}>
-                    {storage.getBoolean("isFirstLaunch") ? "Enter your phone number to continue." : "We'll check if you have an account."}
+                    Log in, or set up your gym if you're new here.
                 </Text>
                 <TextField
                     value={phoneNumber}

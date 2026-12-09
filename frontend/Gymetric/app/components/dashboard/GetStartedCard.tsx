@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { View, Pressable, ViewStyle, TextStyle } from 'react-native'
-import { CreditCard, UserPlus, MessageCircle, ChevronRight, Check, X } from 'lucide-react-native'
+import { CreditCard, UserPlus, ImagePlus, ChevronRight, Check, X } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { Text } from '@/components/Text'
@@ -8,46 +8,59 @@ import { storage } from '@/utils/LocalStorage'
 import { navigate } from '@/navigators/navigationUtilities'
 
 interface GetStartedCardProps {
+  gymId?: string
   totalClients: number
   hasMembershipPlans: boolean
+  hasLogo: boolean
 }
 
-const DISMISS_KEY = '@get_started_dismissed'
+// Saved per gym, so closing it on one gym doesn't hide it for a new gym on the same phone.
+const dismissKey = (gymId?: string) => `@get_started_dismissed:${gymId ?? ''}`
 
-export function GetStartedCard({ totalClients, hasMembershipPlans }: GetStartedCardProps) {
-  const { themed, theme: { colors, spacing } } = useAppTheme()
+export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLogo }: GetStartedCardProps) {
+  const { themed, theme: { colors } } = useAppTheme()
   const [dismissed, setDismissed] = useState(false)
+  // With no clients yet the checklist is the whole Home screen, so it can't be closed.
+  const dismissible = totalClients > 0
 
   useEffect(() => {
-    if (storage.getString(DISMISS_KEY) === 'true') setDismissed(true)
-  }, [])
+    setDismissed(storage.getString(dismissKey(gymId)) === 'true')
+  }, [gymId])
 
   const steps = [
     {
       id: 'plan',
-      label: 'Create a Membership Plan',
-      description: 'Set up pricing and durations',
+      label: 'Add your plans',
+      description: 'Monthly, quarterly, yearly, with prices',
       icon: CreditCard,
       completed: hasMembershipPlans,
-      action: () => navigate('Memberships'),
+      action: () => navigate(hasMembershipPlans ? 'Memberships' : 'Starter Plans'),
     },
     {
       id: 'client',
-      label: 'Add Your First Client',
-      description: 'Onboard a gym member',
+      label: 'Add your first client',
+      description: 'Name, phone, plan and payment',
       icon: UserPlus,
       completed: totalClients > 0,
       action: () => navigate('Add Client'),
+    },
+    {
+      id: 'logo',
+      label: 'Add your gym logo',
+      description: 'It shows on every receipt you share',
+      icon: ImagePlus,
+      completed: hasLogo,
+      action: () => navigate('Gym Info'),
     },
   ]
 
   const completedCount = steps.filter(s => s.completed).length
   const allDone = completedCount === steps.length
 
-  if (dismissed || allDone) return null
+  if ((dismissed && dismissible) || allDone) return null
 
   const handleDismiss = () => {
-    storage.set(DISMISS_KEY, 'true')
+    storage.set(dismissKey(gymId), 'true')
     setDismissed(true)
   }
 
@@ -55,12 +68,14 @@ export function GetStartedCard({ totalClients, hasMembershipPlans }: GetStartedC
     <View style={themed($card)}>
       <View style={$header}>
         <View style={{ flex: 1 }}>
-          <Text style={themed($title)} text="Get Started" />
-          <Text style={themed($subtitle)} text={`${completedCount} of ${steps.length} completed`} />
+          <Text style={themed($title)} text="Set up your gym" />
+          <Text style={themed($subtitle)} text={`${completedCount} of ${steps.length} done`} />
         </View>
-        <Pressable onPress={handleDismiss} hitSlop={12}>
-          <X size={20} color={colors.textDim} />
-        </Pressable>
+        {dismissible ? (
+          <Pressable onPress={handleDismiss} hitSlop={12} accessibilityLabel="Hide setup checklist">
+            <X size={20} color={colors.textDim} />
+          </Pressable>
+        ) : null}
       </View>
       <View style={themed($progressTrack)}>
         <View style={[themed($progressFill), { width: `${(completedCount / steps.length) * 100}%` }]} />

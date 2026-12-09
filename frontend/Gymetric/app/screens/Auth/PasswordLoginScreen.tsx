@@ -74,7 +74,7 @@ export const PasswordLoginScreen = () => {
 
         } catch (e: any) {
             console.error(e);
-            setError("Login failed. Please check your connection.")
+            setError("Couldn't log in. Check your connection and try again.")
         } finally {
             setIsLoading(false)
         }
@@ -92,8 +92,8 @@ export const PasswordLoginScreen = () => {
                 </TouchableOpacity>
             </View>
             <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-                <Text style={styles.title}>Welcome Back{username ? `, ${username}` : ''}!</Text>
-                <Text style={styles.subtitle}>Login to continue managing your gym.</Text>
+                <Text style={styles.title}>Welcome back{username ? `, ${String(username).split(' ')[0]}` : ''}</Text>
+                <Text style={styles.subtitle}>Enter your password to continue.</Text>
                 <View style={{ opacity: 0.5, pointerEvents: 'none' }}>
                     <TextField
                         value={phoneNumber}
@@ -131,7 +131,7 @@ export const PasswordLoginScreen = () => {
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
                 <Button
-                    title={isLoading ? "Logging in..." : "Login"}
+                    title={isLoading ? "Logging in…" : "Log in"}
                     variant="primary"
                     onPress={handleLogin}
                     disabled={isLoading || isOtpLoading}
@@ -140,7 +140,7 @@ export const PasswordLoginScreen = () => {
                 />
 
                 {isOtpLoading ? <ActivityIndicator size="small" color={theme.colors.primary} style={{ marginTop: 5 }} /> : <Button
-                    title="Login with OTP"
+                    title="Log in with OTP instead"
                     variant="ghost"
                     onPress={handleLoginWithOtp}
                     textStyle={{ color: theme.colors.primary, fontSize: 14 }}
