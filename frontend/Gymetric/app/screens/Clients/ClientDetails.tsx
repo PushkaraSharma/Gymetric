@@ -61,7 +61,7 @@ const groupOf = (item: any): ActivityGroup => {
 }
 
 const ClientDetails = ({ route }: any) => {
-    const { theme: { colors }, themed } = useAppTheme()
+    const { theme: { colors }, themed, isDark } = useAppTheme()
 
     const [client, setClient] = useState<{ [key: string]: any } | null>(null)
     const [membershipDays, setMembershipDays] = useState<{ total: number, remain: number, used: number, progress: number, endDate: string, leftLabel: string, started: boolean }>({ total: 0, remain: 0, used: 0, progress: 0, endDate: '-', leftLabel: '', started: true })
@@ -244,6 +244,11 @@ const ClientDetails = ({ route }: any) => {
         if (client?.membershipStatus === 'trial') return { label: 'Trial', ...indigo }
         return { label: 'Active', bg: colors.activeBg, text: colors.activeTxt }
     })()
+
+    // Indigo wash for a live plan, plain grey once it has ended.
+    const cardGradient: [string, string, string] = ended
+        ? (isDark ? [colors.border, colors.surface, colors.surface] : [colors.palette.slate100, colors.surface, colors.surface])
+        : (isDark ? ['#3730A3', '#312E81', colors.surface] : [colors.palette.indigo200, colors.palette.indigo100, colors.surface])
 
     const barColor = ended ? colors.palette.slate400
         : isPaused || !membershipDays.started ? colors.primary
@@ -447,7 +452,13 @@ const ClientDetails = ({ route }: any) => {
 
                 <View style={{ paddingHorizontal: spacing.md }}>
                     {displayMembership ? (
-                        <View style={themed($membershipCard)}>
+                        <LinearGradient
+                            colors={cardGradient}
+                            locations={[0, 0.55, 1]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={themed($membershipCard)}
+                        >
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
                                 <Text weight="bold" size="md" numberOfLines={1} style={{ flex: 1 }}>{displayMembership.planName}</Text>
                                 {displayMembership.totalAmount != null ? <Text weight="bold" size="md">{rupees(displayMembership.totalAmount)}</Text> : null}
@@ -487,7 +498,7 @@ const ClientDetails = ({ route }: any) => {
                                     ) : null}
                                 </View>
                             ) : null}
-                        </View>
+                        </LinearGradient>
                     ) : (
                         <NoDataFound title="No active membership" msg="This client has no active or upcoming plan" />
                     )}
@@ -754,6 +765,7 @@ const $smallBtn: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.surface,
 })
 
 const $infoBanner: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
@@ -766,11 +778,11 @@ const $infoBanner: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 })
 
 const $membershipCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    backgroundColor: colors.surface,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.md,
+    overflow: 'hidden',
 })
 
 const $progressTrack: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
