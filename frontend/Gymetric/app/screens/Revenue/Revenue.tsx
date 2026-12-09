@@ -174,6 +174,8 @@ const Revenue = () => {
             toDate={bounds.toDate}
             onSelect={setPeriodId}
             onCustomRange={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
+            maxRangeMonths={24}
+            earliestMonthsBack={120}
           />
         </View>
         <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.md }}>

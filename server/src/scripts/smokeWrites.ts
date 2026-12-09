@@ -241,7 +241,7 @@ async function run(app: FastifyInstance) {
     res = await call('GET', `/api/reports/daybook?from=${thisMonth}-01&to=${dayjs().tz('Asia/Kolkata').format('YYYY-MM-DD')}`);
     check(res.status === 200, 'Free sees this month in reports', res.body);
     res = await call('GET', `/api/reports/daybook?from=${lastMonth.format('YYYY-MM')}-01&to=${lastMonth.endOf('month').format('YYYY-MM-DD')}`);
-    check(res.status === 403 && res.body.feature === 'reports', 'Free cannot open last month', res.body);
+    check(res.status === 200, 'Free can open any past month (only downloads are paid)', res.body);
     await db.update(branches).set({ plan: 'pro' }).where(eq(branches.id, gymId));
     invalidateAccess();
     invalidatePlan();

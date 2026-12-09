@@ -63,22 +63,15 @@ const ReportsScreen = () => {
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null)
-  // Free: this month only, no export (the server enforces the same).
+  // Viewing any dates is free; PDF/CSV download is part of the paid plans.
   const hasReports = useFeature('reports')
 
   const load = useCallback(async () => {
-    const now = new Date()
-    if (!hasReports && range.from < new Date(now.getFullYear(), now.getMonth(), 1)) {
-      showPremium('reports', 'reports_range')
-      setPreset('month')
-      setRange(presetRange('month'))
-      return
-    }
     setLoading(true)
     const response = await api.report(kind, isoDay(range.from), isoDay(range.to))
     setLoading(false)
     setReport(response.kind === 'ok' ? response.data : null)
-  }, [kind, range, hasReports])
+  }, [kind, range])
 
   useEffect(() => { load() }, [load])
 

@@ -13,14 +13,18 @@ import { invalidateClientCaches } from "../utils/cache.js";
 const GYM_FIELDS = ['name', 'address', 'ownerName', 'contactNumber', 'email', 'logo', 'website', 'gstin', 'timings'] as const;
 const RECEIPT_FIELDS = ['receiptLogo', 'receiptSignature', 'receiptFooterNote', 'receiptShowGymAddress'] as const;
 
-const receiptOf = async (gymId: string) => {
+const settingsOf = async (gymId: string) => {
     const [row] = await db.select({
         receiptLogo: branchSettings.receiptLogo,
         receiptSignature: branchSettings.receiptSignature,
         receiptFooterNote: branchSettings.receiptFooterNote,
         receiptShowGymAddress: branchSettings.receiptShowGymAddress,
+        whatsappActive: branchSettings.whatsappActive,
+        whatsappPhoneNumberId: branchSettings.whatsappPhoneNumberId,
     }).from(branchSettings).where(eq(branchSettings.branchId, gymId)).limit(1);
-    return row ?? null;
+    if (!row) return { receipt: null, whatsappOn: false };
+    const { whatsappActive, whatsappPhoneNumberId, ...receipt } = row;
+    return { receipt, whatsappOn: !!(whatsappActive && whatsappPhoneNumberId) };
 };
 
 export const getGymInfo = async (request: any, reply: any) => {
@@ -31,6 +35,7 @@ export const getGymInfo = async (request: any, reply: any) => {
             return reply.status(404).send({ success: false, error: 'Gym not found' });
         }
         const access = accessOf(request);
+        const settings = await settingsOf(gymId);
         const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
         const viewerName = user ? await displayName(user, gymInfo) : gymInfo.ownerName;
         const viewer = {
@@ -46,7 +51,9 @@ export const getGymInfo = async (request: any, reply: any) => {
             success: true,
             data: {
                 ...serializeGym(gymInfo),
-                receipt: await receiptOf(gymId),
+                receipt: settings.receipt,
+                // Connected and switched on. With the plan's whatsapp feature, this decides whether the app shows WhatsApp.
+                whatsappOn: settings.whatsappOn,
                 // viewerRole/viewerName kept for app builds released before `viewer`.
                 viewerRole: access?.roleKey === 'owner' ? 'admin' : access?.roleKey ?? 'admin',
                 viewerName,
@@ -85,7 +92,7 @@ export const updateGymInfo = async (request: any, reply: any) => {
                 .values({ branchId: gymId, ...receipt })
                 .onConflictDoUpdate({ target: branchSettings.branchId, set: { ...receipt, updatedAt: new Date() } });
         }
-        return reply.send({ success: true, data: { ...serializeGym(updatedGym), receipt: await receiptOf(gymId) } });
+        return reply.send({ success: true, data: { ...serializeGym(updatedGym), receipt: (await settingsOf(gymId)).receipt } });
 
     } catch (error: any) {
         request.log.error(error);

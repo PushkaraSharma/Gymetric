@@ -24,7 +24,7 @@ const PLANS: { plan: SubscriptionPlan; pitch: string; lead?: string; points: str
       'Unlimited clients, plans, renewals and freezes',
       'Payments, dues and receipts you can share',
       'Revenue dashboard and expiry alerts',
-      "This month's reports",
+      'Revenue and reports for any dates',
     ],
   },
   {
@@ -35,7 +35,7 @@ const PLANS: { plan: SubscriptionPlan; pitch: string; lead?: string; points: str
       'Automatic WhatsApp welcome, renewal and expiry messages, plus a reminder before each membership ends',
       'WhatsApp chat with clients and a full message log',
       'Logins for trainers and front desk, with roles',
-      'Reports for any dates, as PDF or Excel',
+      'Download reports and client lists as PDF or Excel',
     ],
   },
   {

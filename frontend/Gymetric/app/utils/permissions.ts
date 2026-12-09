@@ -55,6 +55,14 @@ export function useFeatures() {
   return (feature: Feature) => features.includes(feature)
 }
 
+// WhatsApp is usable when the plan includes it and the gym's number is connected and switched on.
+// A server from before `whatsappOn` existed only reports the plan.
+export function useWhatsAppOn() {
+  const gymInfo = useAppSelector(selectGymInfo)
+  const planHasIt = useFeature('whatsapp')
+  return planHasIt && (gymInfo?.whatsappOn ?? true)
+}
+
 export function useFeature(feature: Feature) {
   return useFeatures()(feature)
 }

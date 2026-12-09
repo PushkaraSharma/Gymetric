@@ -72,12 +72,12 @@ export const FEATURE_COPY: Record<Feature, { title: string; pitch: string; point
     ],
   },
   reports: {
-    title: 'Full reports',
-    pitch: 'Look back at any month and share reports with your accountant.',
+    title: 'Report downloads',
+    pitch: 'Send reports and client lists to your accountant in one tap.',
     points: [
-      'Day book, joiners and expiries, freezes and check-ins for any dates',
-      'Download as PDF or CSV and share in one tap',
-      'Collections split by payment method and by staff',
+      'Day book, joiners and expiries, freezes and check-ins as PDF or Excel',
+      'Export your full client list with plans, end dates and balances',
+      'Share straight to WhatsApp, email or Drive',
     ],
   },
   biometric: {

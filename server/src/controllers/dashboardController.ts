@@ -51,7 +51,11 @@ const calculateTrend = (current: number, previous: number) => {
 
 const getSixMonthsAgoStart = (today: Date) => startOfMonthMonthsAgo(5, today);
 
-const resolveInclusiveRange = (fromStr?: string, toStr?: string, fallbackFrom?: Date, fallbackToExclusive?: Date) => {
+// maxMonths caps one range (the query cost), not how far back it can start.
+// Revenue history is open on every plan: any past dates, up to two years per view.
+export const REVENUE_MAX_MONTHS = 24;
+
+const resolveInclusiveRange = (fromStr?: string, toStr?: string, fallbackFrom?: Date, fallbackToExclusive?: Date, maxMonths = 6) => {
     const from = fromStr ? parseToISTMidnight(fromStr) : fallbackFrom;
     const toExclusive = toStr ? endOfIstDayExclusive(toStr) : fallbackToExclusive;
     if (!from || !toExclusive || Number.isNaN(from.getTime()) || Number.isNaN(toExclusive.getTime())) {
@@ -60,9 +64,9 @@ const resolveInclusiveRange = (fromStr?: string, toStr?: string, fallbackFrom?: 
     if (from >= toExclusive) {
         return { error: 'End date must be on or after start date' as const };
     }
-    const maxExclusive = dayjs(from).tz(IST).add(6, 'month').add(1, 'day').startOf('day');
+    const maxExclusive = dayjs(from).tz(IST).add(maxMonths, 'month').add(1, 'day').startOf('day');
     if (dayjs(toExclusive).isAfter(maxExclusive)) {
-        return { error: 'Range cannot exceed 6 months' as const };
+        return { error: `Range cannot exceed ${maxMonths} months` };
     }
     return { from, toExclusive };
 };
@@ -379,6 +383,7 @@ export const getRevenueStats = async (request: FastifyRequest, reply: FastifyRep
             toStr,
             utcStartOfMonth(today),
             addUtcDays(today, 1),
+            REVENUE_MAX_MONTHS,
         );
         if ('error' in range) {
             return reply.status(400).send({ success: false, error: range.error });

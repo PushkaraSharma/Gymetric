@@ -91,6 +91,7 @@ const NotificationSetting = ({ navigation }: any) => {
         const response = await api.updateSettings(payload);
         if (response.kind === 'ok') {
             Toast.show({ type: 'success', text1: 'Settings updated successfully' });
+            api.gymInfo(); // WhatsApp on/off decides whether the WhatsApp tab shows
             setHasChanges(false);
             navigation.goBack();
         }

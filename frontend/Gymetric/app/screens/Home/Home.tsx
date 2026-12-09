@@ -26,7 +26,7 @@ import { OTA_VERSION } from '@/utils/Constants'
 import Constants from 'expo-constants'
 import { WhatsNewModal } from '@/components/WhatsNewModal'
 import { load, save } from '@/utils/LocalStorage'
-import { useFeature, usePermissions, useViewer } from '@/utils/permissions'
+import { useFeature, usePermissions, useViewer, useWhatsAppOn } from '@/utils/permissions'
 import { QuickActionFab, type QuickAction } from '@/components/dashboard/QuickActionFab'
 import { UpsellCard } from '@/components/premium/UpsellCard'
 
@@ -73,8 +73,8 @@ const Home = () => {
   const cachedSummary = useAppSelector(selectDashboardSummary) as DashboardSummary | null
   const [summary, setSummary] = useState<DashboardSummary | null>(cachedSummary)
   const [showBanner, setShowBanner] = useState(false)
-  const [hasWhatsapp, setHasWhatsapp] = useState(false)
   const planHasWhatsapp = useFeature('whatsapp')
+  const hasWhatsapp = useWhatsAppOn()
   const viewer = useViewer()
   const can = usePermissions()
   const isOwner = viewer.roleKey === 'owner'
@@ -105,11 +105,10 @@ const Home = () => {
     if (isRefresh) setRefreshing(true)
     else if (!summaryRef.current) setIsLoading(true)
 
-    const [dashboardRes, settingsRes, membershipsRes, waSummaryRes] = await Promise.all([
+    const [dashboardRes, membershipsRes, waSummaryRes] = await Promise.all([
       api.dashboardAPI(),
-      !hasShownBannerSession || isRefresh ? api.getSettings() : Promise.resolve(null),
       api.allMemberships(),
-      planHasWhatsapp ? api.getWhatsappSummary() : Promise.resolve(null),
+      hasWhatsapp ? api.getWhatsappSummary() : Promise.resolve(null),
     ])
 
     if (dashboardRes.kind === 'ok') {
@@ -118,7 +117,7 @@ const Home = () => {
       setGymStats({
         totalClients: dashboardRes.data?.totalClients ?? 0,
         activeMembers: dashboardRes.data?.activeMembers?.value ?? 0,
-        hasWhatsapp: settingsRes?.kind === 'ok' ? !!settingsRes.data?.hasWhatsappConfigured : hasWhatsapp,
+        hasWhatsapp,
       })
     }
 
@@ -126,16 +125,9 @@ const Home = () => {
       setHasMembershipPlans((membershipsRes.data as any[])?.length > 0)
     }
 
-    if (settingsRes?.kind === 'ok') {
-      // WhatsApp counts as on only when it is connected and the plan includes it.
-      const whatsappConfigured = !!settingsRes.data?.hasWhatsappConfigured && planHasWhatsapp
-      setHasWhatsapp(whatsappConfigured)
-      // The "Premium Integration" banner is a sales nudge, so only the owner sees it.
-      if (!hasShownBannerSession && !whatsappConfigured && isOwner) {
-        setShowBanner(true)
-      }
-      hasShownBannerSession = true
-    }
+    // Once a session, owners without WhatsApp see one card: the Pro pitch on Free, or "connect your number" on a plan that has it.
+    if (!hasShownBannerSession && !hasWhatsapp && isOwner) setShowBanner(true)
+    hasShownBannerSession = true
 
     if (waSummaryRes?.kind === 'ok') {
       setWhatsappSummary(waSummaryRes.data)
@@ -149,7 +141,7 @@ const Home = () => {
 
     if (isRefresh) setRefreshing(false)
     else setIsLoading(false)
-  }, [dispatch, gymInfo?._id, hasWhatsapp, isDark, planHasWhatsapp, isOwner])
+  }, [dispatch, gymInfo?._id, hasWhatsapp, isDark, isOwner])
 
   const onRefresh = useCallback(() => { loadData(true) }, [loadData])
 
@@ -230,7 +222,7 @@ const Home = () => {
             </View>
           ) : (
             <>
-              {showBanner && <WhatsAppBanner onDismiss={() => setShowBanner(false)} />}
+              {showBanner && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
 
               {isOwner ? (
                 <GetStartedCard

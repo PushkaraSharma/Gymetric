@@ -9,7 +9,7 @@ import MoreScreen from "@/screens/More/MoreScreen"
 import WhatsAppScreen from "@/screens/WhatsApp/WhatsAppScreen"
 import { LayoutDashboard, Users, LayoutGrid } from "lucide-react-native"
 import { Ionicons } from "@expo/vector-icons"
-import { useFeature, usePermissions } from "@/utils/permissions"
+import { usePermissions, useWhatsAppOn } from "@/utils/permissions"
 import { hapticsSelection } from "@/utils/haptics"
 import { useChatUnread } from "@/utils/chatUnread"
 import { useAppDispatch } from "@/redux/Hooks"
@@ -24,10 +24,10 @@ export function MainNavigator() {
     const isAndroid = Platform.OS === 'android';
     const dispatch = useAppDispatch()
     const can = usePermissions()
-    const hasWhatsapp = useFeature('whatsapp')
-    const canChat = can('whatsapp.chat') || can('whatsapp.settings')
-    // No polling when the plan has no WhatsApp: the tab then shows the upgrade screen instead.
-    const unread = useChatUnread(can('whatsapp.chat') && hasWhatsapp)
+    // The tab exists only while WhatsApp is on (plan + connected); setup lives in Settings, the pitch on Plans.
+    const whatsappOn = useWhatsAppOn()
+    const canChat = whatsappOn && (can('whatsapp.chat') || can('whatsapp.settings'))
+    const unread = useChatUnread(whatsappOn && can('whatsapp.chat'))
 
     useEffect(() => {
         warmSession(dispatch)
