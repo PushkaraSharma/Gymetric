@@ -1,7 +1,7 @@
 import { Image, Platform, Pressable, ScrollView, View, ViewStyle } from 'react-native'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Toast from 'react-native-toast-message'
-import { Camera, Clock, Dumbbell, FileText, Globe, Mail, MapPin, Phone, UserRound } from 'lucide-react-native'
+import { Camera, Clock, ImagePlus, Dumbbell, FileText, Globe, Mail, MapPin, Phone, UserRound } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
 import { Header } from '@/components/Header'
 import { Button } from '@/components/Button'
@@ -19,7 +19,7 @@ const FIELDS = ['name', 'ownerName', 'contactNumber', 'email', 'address', 'websi
 type Field = (typeof FIELDS)[number]
 
 const GymInfoScreen = () => {
-  const { theme: { colors, spacing, isDark }, themed } = useAppTheme()
+  const { theme: { colors, spacing }, themed } = useAppTheme()
   const gym = useAppSelector(selectGymInfo)
   const [form, setForm] = useState<Record<Field, string>>(() =>
     Object.fromEntries(FIELDS.map((key) => [key, gym?.[key] != null ? String(gym[key]) : ''])) as Record<Field, string>,
@@ -27,6 +27,13 @@ const GymInfoScreen = () => {
   const [logo, setLogo] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { showImagePickerOptions, ImagePickerSheet } = useImagePicker()
+  // On a cold start the gym may load after this screen opens: fill the form once it arrives, so Save never blanks it.
+  useEffect(() => {
+    if (!gym?._id) return
+    setForm((current) => (FIELDS.some((key) => current[key]) ? current
+      : Object.fromEntries(FIELDS.map((key) => [key, gym?.[key] != null ? String(gym[key]) : ''])) as Record<Field, string>))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gym?._id])
 
   const set = (key: Field) => (value: string) => setForm((current) => ({ ...current, [key]: value }))
 
@@ -75,11 +82,20 @@ const GymInfoScreen = () => {
     >
       <Header title="Gym info" backgroundColor={colors.surface} leftIcon="caretLeft" onLeftPress={goBack} safeAreaTop />
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xl }} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => showImagePickerOptions(setLogo)} style={{ alignSelf: 'center', marginBottom: spacing.lg }}>
-          <Image
-            source={logo || gym?.logo ? { uri: logo || gym?.logo } : isDark ? require('@assets/images/app-icon-dark.png') : require('@assets/images/app-icon.png')}
-            style={themed($logo)}
-          />
+        <Pressable
+          onPress={() => showImagePickerOptions(setLogo)}
+          style={{ alignSelf: 'center', marginBottom: spacing.lg, alignItems: 'center' }}
+          accessibilityLabel={logo || gym?.logo ? 'Change gym logo' : 'Add gym logo'}
+        >
+          {logo || gym?.logo ? (
+            <Image source={{ uri: logo || gym?.logo }} style={themed($logo)} />
+          ) : (
+            // No logo yet: an empty slot, not the GymKarta icon, so it doesn't look like one is already set.
+            <View style={[themed($logo), themed($logoEmpty)]}>
+              <ImagePlus size={28} color={colors.primary} />
+              <Text size="xxs" weight="semiBold" style={{ color: colors.primary, marginTop: 4 }}>Add logo</Text>
+            </View>
+          )}
           <View style={themed($cameraBadge)}>
             <Camera size={14} color={colors.white} />
           </View>
@@ -110,6 +126,15 @@ const $logo: ThemedStyle<any> = ({ colors }) => ({
   borderRadius: 24,
   borderWidth: 1,
   borderColor: colors.border,
+})
+
+const $logoEmpty: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderStyle: 'dashed',
+  borderWidth: 1.5,
+  borderColor: colors.primary,
+  backgroundColor: colors.surface,
+  alignItems: 'center',
+  justifyContent: 'center',
 })
 
 const $cameraBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({

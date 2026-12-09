@@ -6,6 +6,9 @@ import { ThemedStyle } from '@/theme/types'
 import { Text } from '@/components/Text'
 import { storage } from '@/utils/LocalStorage'
 import { navigate } from '@/navigators/navigationUtilities'
+import { useImagePicker } from '@/utils/useImagePicker'
+import { api } from '@/services/Api'
+import Toast from 'react-native-toast-message'
 
 interface GetStartedCardProps {
   gymId?: string
@@ -22,6 +25,19 @@ export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLog
   const [dismissed, setDismissed] = useState(false)
   // With no clients yet the checklist is the whole Home screen, so it can't be closed.
   const dismissible = totalClients > 0
+  const { showImagePickerOptions, ImagePickerSheet } = useImagePicker()
+  const [uploadingLogo, setUploadingLogo] = useState(false)
+
+  // The logo step picks a photo right here; the upload saves it on the gym, and the refresh ticks the step.
+  const saveLogo = async (uri: string) => {
+    setUploadingLogo(true)
+    const upload = await api.uploadGymLogo(uri)
+    if (upload.kind === 'ok') {
+      await api.gymInfo()
+      Toast.show({ type: 'success', text1: 'Logo added' })
+    }
+    setUploadingLogo(false)
+  }
 
   useEffect(() => {
     setDismissed(storage.getString(dismissKey(gymId)) === 'true')
@@ -47,10 +63,10 @@ export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLog
     {
       id: 'logo',
       label: 'Add your gym logo',
-      description: 'It shows on every receipt you share',
+      description: uploadingLogo ? 'Uploading…' : 'It shows on every receipt you share',
       icon: ImagePlus,
       completed: hasLogo,
-      action: () => navigate('Gym Info'),
+      action: () => showImagePickerOptions(saveLogo),
     },
   ]
 
@@ -83,7 +99,7 @@ export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLog
       {steps.map((step) => {
         const Icon = step.icon
         return (
-          <Pressable key={step.id} style={themed($stepRow)} onPress={step.action}>
+          <Pressable key={step.id} style={themed($stepRow)} onPress={step.action} disabled={step.id === 'logo' && uploadingLogo}>
             <View style={[themed($stepIcon), step.completed && { backgroundColor: colors.successBackground }]}>
               {step.completed ? (
                 <Check size={18} color={colors.success} />
@@ -99,6 +115,7 @@ export function GetStartedCard({ gymId, totalClients, hasMembershipPlans, hasLog
           </Pressable>
         )
       })}
+      <ImagePickerSheet />
     </View>
   )
 }

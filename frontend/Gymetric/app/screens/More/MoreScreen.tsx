@@ -14,6 +14,7 @@ import { PlanChip } from '@/components/premium/PlanChip'
 import { showPremium } from '@/utils/premium'
 import { UpsellCard } from '@/components/premium/UpsellCard'
 import { OTA_VERSION } from '@/utils/Constants'
+import { getInitials } from '@/utils/Helper'
 
 type Tile = {
   key: string
@@ -27,7 +28,7 @@ type Tile = {
 }
 
 const MoreScreen = () => {
-  const { theme: { colors, spacing, isDark }, themed } = useAppTheme()
+  const { theme: { colors, spacing }, themed } = useAppTheme()
   const gym = useAppSelector(selectGymInfo)
   const can = usePermissions()
   const has = useFeatures()
@@ -53,10 +54,14 @@ const MoreScreen = () => {
           onPress={canEditGym ? () => navigate('Gym Info') : undefined}
           disabled={!canEditGym}
         >
-          <Image
-            source={gym?.logo ? { uri: gym.logo } : isDark ? require('@assets/images/app-icon-dark.png') : require('@assets/images/app-icon.png')}
-            style={themed($gymLogo)}
-          />
+          {gym?.logo ? (
+            <Image source={{ uri: gym.logo }} style={themed($gymLogo)} />
+          ) : (
+            // No logo yet: the gym's initials, not the GymKarta icon, so it doesn't look like a logo is set.
+            <View style={[themed($gymLogo), { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryBackground }]}>
+              <Text weight="bold" size="md" style={{ color: colors.primary }} text={getInitials(gym?.name ?? '')} />
+            </View>
+          )}
           <View style={{ flex: 1 }}>
             <Text weight="bold" size="md" numberOfLines={1} text={gym?.name ?? ''} />
             {gym?.address ? (
