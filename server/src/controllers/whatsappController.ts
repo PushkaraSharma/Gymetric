@@ -58,18 +58,23 @@ export const handleWhatsAppWebhook = async (request: FastifyRequest, reply: Fast
         const signature = request.headers['x-hub-signature-256'] as string | undefined;
         const rawIsString = typeof request.body === 'string';
         if (process.env.WHATSAPP_APP_SECRET) {
-            if (rawIsString) {
-                if (!verifyMetaSignature(request.body as string, signature)) {
-                    console.warn('WhatsApp webhook signature rejected');
-                    return reply.status(200).send({ success: true });
-                }
-                console.log('WhatsApp webhook signature ok');
-            } else {
-                console.warn('WhatsApp webhook signature skipped (parsed JSON body, no raw payload)');
+            if (!rawIsString) {
+                console.error('WhatsApp webhook misconfigured: raw body unavailable for signature verification');
+                return reply.status(500).send({ success: false, message: 'Raw body unavailable' });
             }
+            if (!verifyMetaSignature(request.body as string, signature)) {
+                console.warn('WhatsApp webhook signature rejected');
+                return reply.status(401).send({ success: false, message: 'Invalid signature' });
+            }
+            console.log('WhatsApp webhook signature ok');
         }
 
-        const body = rawIsString ? JSON.parse(request.body as string) : request.body as any;
+        let body: any;
+        try {
+            body = rawIsString ? JSON.parse(request.body as string) : request.body as any;
+        } catch {
+            return reply.status(400).send({ success: false, message: 'Invalid JSON payload' });
+        }
         const entries = body?.entry || [];
         let statusCount = 0;
         let inboundCount = 0;
@@ -125,7 +130,7 @@ export const handleWhatsAppWebhook = async (request: FastifyRequest, reply: Fast
     } catch (error: any) {
         request.log?.error?.(error);
         console.error('WhatsApp webhook error:', error);
-        return reply.status(200).send({ success: true });
+        return reply.status(500).send({ success: false, message: 'Webhook processing failed' });
     }
 };
 
