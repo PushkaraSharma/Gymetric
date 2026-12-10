@@ -344,14 +344,16 @@ const Home = () => {
                 />
               )}
 
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recent Activity</Text>
-                <Pressable onPress={() => navigate('Activity')}>
-                  <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
-                </Pressable>
-              </View>
+              {canClients && (<>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Recent Activity</Text>
+                  <Pressable onPress={() => navigate('Activity')}>
+                    <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
+                  </Pressable>
+                </View>
 
-              <ActivityFeed activities={summary?.activities ?? []} />
+                <ActivityFeed activities={summary?.activities ?? []} />
+              </>)}
             </>
           )}
         </View>

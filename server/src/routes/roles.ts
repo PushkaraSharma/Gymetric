@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { db } from "../db/client.js";
 import { roles, users } from "../db/schema.js";
 import { PERMISSION_CATALOG, isPermission } from "../utils/permissions.js";
-import { invalidateAccess, requireFeature, requirePermission, roleCounts } from "../services/access.js";
+import { can, forbid, invalidateAccess, requireFeature, requirePermission, roleCounts } from "../services/access.js";
 
 const gymOf = (request: FastifyRequest) => (request.user as { gymId: string }).gymId;
 
@@ -23,8 +23,9 @@ export async function roleRoutes(fastify: any) {
     fastify.addHook("onRequest", fastify.authenticate);
     fastify.addHook("preHandler", requireFeature("staff"));
 
-    // Any logged-in user can read roles: the staff form needs them and so does the viewer's own role.
+    // Only the staff form and the access screen list roles; the viewer's own role comes with gym info.
     fastify.get("/", async (request: FastifyRequest, reply: FastifyReply) => {
+        if (!can(request, "staff.manage") && !can(request, "settings.access")) return forbid(reply);
         const branchId = gymOf(request);
         const rows = await db.select().from(roles).where(eq(roles.branchId, branchId)).orderBy(asc(roles.createdAt), asc(roles.name));
         const counts = await roleCounts(branchId);

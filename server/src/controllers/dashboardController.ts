@@ -15,7 +15,7 @@ import {
     utcStartOfMonth,
 } from "../utils/timeUtils.js";
 import { cache, getCacheKey } from "../utils/cache.js";
-import { can } from "../services/access.js";
+import { can, forbid } from "../services/access.js";
 import { getNowIST } from "../utils/timeUtils.js";
 
 const withoutRevenue = (data: Record<string, any>) => {
@@ -35,6 +35,29 @@ const withoutRevenue = (data: Record<string, any>) => {
             ({ revenue: _revenue, avgSaleAmount: _avgSale, ...plan }: Record<string, any>) => plan,
         ),
     };
+};
+
+// Payment amounts add up to revenue, so they follow the revenue permission.
+// Some descriptions carry the amount too ("₹1000 collected from …"), so it comes out of the text as well.
+const withoutRupees = (text?: string) => {
+    if (!text) return text;
+    const rest = text.replace(/₹\s?[\d,]+(\.\d+)?\s*/g, '').trim();
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
+const withoutAmounts = (items: Record<string, any>[] = []) =>
+    items.map(({ amount: _amount, ...item }) => ({ ...item, description: withoutRupees(item.description) }));
+
+// The summary trimmed to what the viewer's role may see. The app hides the same parts.
+const forViewer = (request: FastifyRequest, data: Record<string, any>) => {
+    const out: Record<string, any> = can(request, 'dashboard.revenue') ? { ...data } : withoutRevenue(data);
+    if (!can(request, 'clients.view')) out.activities = [];
+    else if (!can(request, 'dashboard.revenue')) out.activities = withoutAmounts(out.activities);
+    if (!can(request, 'clients.collect')) {
+        delete out.totalOutstanding;
+        delete out.clientsWithBalance;
+        delete out.topBalanceClients;
+    }
+    return out;
 };
 
 const IST = 'Asia/Kolkata';
@@ -172,8 +195,7 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
     try {
         const { gymId, userId } = request.user as any;
         const live = await liveMetrics(gymId, userId);
-        const present = (data: Record<string, any>) =>
-            ({ ...(can(request, 'dashboard.revenue') ? data : withoutRevenue(data)), ...live });
+        const present = (data: Record<string, any>) => forViewer(request, { ...data, ...live });
         const cacheKey = getCacheKey('dashboard_summary', gymId);
 
         const cachedSummary = cache.get(cacheKey);
@@ -457,6 +479,7 @@ export const getRevenueStats = async (request: FastifyRequest, reply: FastifyRep
 };
 
 export const getActivities = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!can(request, 'clients.view')) return forbid(reply);
     try {
         const { gymId } = request.user as any;
         const query = (request.query as { from?: string; to?: string; page?: string; limit?: string }) || {};
@@ -481,7 +504,10 @@ export const getActivities = async (request: FastifyRequest, reply: FastifyReply
         return reply.send({
             success: true,
             data: {
-                items: (hasMore ? items.slice(0, limit) : items).map(serializeActivity),
+                items: (() => {
+                    const shown = (hasMore ? items.slice(0, limit) : items).map(serializeActivity);
+                    return can(request, 'dashboard.revenue') ? shown : withoutAmounts(shown);
+                })(),
                 page,
                 hasMore,
             },
