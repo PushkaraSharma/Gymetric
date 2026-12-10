@@ -32,3 +32,33 @@ export const validateNextStep = (form: ClientOnBoardingType, selectedMembership:
   }
   return true;
 };
+// "+919711583364" or "9711583364" → "+91 97115 83364"; anything else is returned as is.
+export const formatPhone = (phone?: string | null) => {
+  const digits = (phone ?? '').replace(/\D/g, '')
+  const local = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.length === 10 ? digits : null
+  return local ? `+91 ${local.slice(0, 5)} ${local.slice(5)}` : phone ?? ''
+}
+
+// Plain-language text for Firebase phone-auth failures, shown under the phone and code fields.
+export const phoneAuthMessage = (e: any, fallback = "Couldn't send the code. Try again.") => {
+  switch (e?.code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/web-context-cancelled':
+    case 'auth/captcha-check-failed':
+      return "We couldn't finish the security check. Tap Continue to try again."
+    case 'auth/too-many-requests':
+    case 'auth/quota-exceeded':
+      return 'Too many tries. Wait a few minutes and try again.'
+    case 'auth/invalid-phone-number':
+      return 'Check the number and try again.'
+    case 'auth/network-request-failed':
+      return 'No internet connection. Check it and try again.'
+    case 'auth/invalid-verification-code':
+      return "That code doesn't match. Check the SMS and try again."
+    case 'auth/code-expired':
+    case 'auth/session-expired':
+      return 'This code has expired. Tap Resend code.'
+    default:
+      return fallback
+  }
+}

@@ -29,20 +29,20 @@ const ONBOARDING_BODY = "#4B5563"
 const slides: { key: string; image: ImageSourcePropType; title: string; body: string }[] = [
   {
     key: "management",
-    title: "Seamless Gym Management",
-    body: "Effortlessly manage your gym operations, members, and memberships in one place.",
+    title: "Run your gym from your phone",
+    body: "Clients, plans and payments in one place, instead of a register.",
     image: require("../../assets/images/onboarding1.png"),
   },
   {
     key: "memberships",
-    title: "Membership Tracking",
-    body: "Real-time updates on active, expired, and upcoming memberships at your fingertips.",
+    title: "Never miss a renewal",
+    body: "See who ends today, who has expired and who still owes you money.",
     image: require("../../assets/images/onboarding2.png"),
   },
   {
     key: "growth",
-    title: "Business Growth",
-    body: "Get insights into your gym's performance and grow your fitness community.",
+    title: "Know what you earn",
+    body: "Today's collection, this month's revenue and your best-selling plans at a glance.",
     image: require("../../assets/images/onboarding3.png"),
   },
 ]

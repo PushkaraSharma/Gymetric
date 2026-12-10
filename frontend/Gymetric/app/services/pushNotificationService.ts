@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { api } from './Api';
+import { isReplyOnScreen } from '@/utils/chatUnread';
 
 let isHandlerConfigured = false;
 
@@ -9,12 +10,16 @@ const ensureNotificationHandler = () => {
     if (isHandlerConfigured) return;
     isHandlerConfigured = true;
     Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-            shouldPlaySound: true,
-            shouldSetBadge: true,
-            shouldShowBanner: true,
-            shouldShowList: true,
-        }),
+        // A reply to the chat (or chat list) already on screen just refreshes it; no banner.
+        handleNotification: async (notification) => {
+            const quiet = isReplyOnScreen(notification.request.content.data);
+            return {
+                shouldPlaySound: !quiet,
+                shouldSetBadge: true,
+                shouldShowBanner: !quiet,
+                shouldShowList: !quiet,
+            };
+        },
     });
 };
 

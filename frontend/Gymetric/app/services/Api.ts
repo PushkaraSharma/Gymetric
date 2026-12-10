@@ -5,11 +5,15 @@ import { store } from "@/redux/Store"
 import { setAllClients, setGymInfo } from "@/redux/state/GymStates"
 import Toast from "react-native-toast-message"
 import { ApiConfig, ApiResult, BackendResponse } from "@/utils/types"
+import { FEATURE_PLAN, type Feature } from "@/utils/permissions"
+import { showPremium } from "@/utils/premium"
 
 export const DEFAULT_API_CONFIG: ApiConfig = {
   url: Config.API_URL,
   timeout: 15000,
 }
+
+const SIGN_IN_URLS = new Set(['/api/auth/check-user', '/api/auth/login-password', '/api/auth/verify-otp', '/api/auth/onboard'])
 
 export class Api {
   apisauce: ApisauceInstance
@@ -50,9 +54,33 @@ export class Api {
         return this.apiRequest(method, url, body, params, retries + 1);
       }
       const message = response?.data?.message ?? response?.data?.error ?? "Network error";
-      Toast.show({ type: 'error', text1: response.status == 401 ? 'Session Expired' : 'Internal error', text2: message, visibilityTime: 2000 });
+      // Sign-in screens show their own inline errors, and a 401 there means a wrong password or code, not an
+      // expired session: no toast and no token removal. A missing status means the request never reached the server.
+      if (SIGN_IN_URLS.has(url)) return { kind: 'error', message, status: response.status }
+      // A feature the gym's plan doesn't include. The app's plan state was stale (or the plan just changed), so refresh
+      // it; actions the user took get a gentle toast that opens the plans sheet, background reads stay quiet.
+      if (response.status === 403 && (response.data as any)?.code === 'upgrade_required') {
+        const feature = (response.data as any).feature as Feature
+        if (url !== '/api/gym/info') this.gymInfo()
+        if (method === 'get') return { kind: 'error', message, status: response.status }
+        Toast.show({
+          type: 'info',
+          text1: `Part of GymKarta ${FEATURE_PLAN[feature] === 'max' ? 'Max' : 'Pro'}`,
+          text2: 'Tap to see what you get',
+          onPress: () => {
+            Toast.hide()
+            showPremium(feature, 'api')
+          },
+        })
+        return { kind: 'error', message, status: response.status }
+      }
+      const inactive = response.status === 401 && (response.data as any)?.code === 'inactive';
+      const title = inactive
+        ? 'Access turned off'
+        : response.status == 401 ? 'Session Expired' : response.status === 403 ? 'No access' : 'Something went wrong';
+      Toast.show({ type: 'error', text1: title, text2: message, visibilityTime: inactive ? 4000 : 2000 });
       if (response.status === 401) remove('authToken');
-      return { kind: 'error', message };
+      return { kind: 'error', message, status: response.status };
     }
     return { kind: 'ok', data: response?.data?.data as T };
   };
@@ -149,6 +177,10 @@ export class Api {
 
   savePushToken = async (expoPushToken: string) => {
     return await this.apiRequest('post', '/api/user/push-token', { expoPushToken });
+  };
+
+  removePushToken = async () => {
+    return await this.apiRequest('delete', '/api/user/push-token', null);
   };
 
   updatePushPrefs = async (body: any) => {
@@ -322,6 +354,95 @@ export class Api {
   seedDemoData = async (action: 'seed' | 'clear') => {
     return this.apiRequest('post', '/api/gym/seed-demo-data', { action });
   };
+
+  listStaff = async () => {
+    return this.apiRequest('get', '/api/staff');
+  };
+
+  createStaff = async (body: any) => {
+    return this.apiRequest('post', '/api/staff', body);
+  };
+
+  updateStaff = async (id: string, body: any) => {
+    return this.apiRequest('patch', `/api/staff/${id}`, body);
+  };
+
+  staffAttendance = async (id: string, date: string) => {
+    return this.apiRequest('get', `/api/staff/${id}/attendance`, undefined, { date });
+  };
+
+  addStaffPunch = async (id: string, note?: string) => {
+    return this.apiRequest('post', `/api/staff/${id}/punches`, note ? { note } : {});
+  };
+
+  voidStaffPunch = async (punchId: string) => {
+    return this.apiRequest('post', `/api/staff/punches/${punchId}/void`);
+  };
+
+  biometricDevice = async () => this.apiRequest('get', '/api/biometric/device');
+  biometricEnabled = async (enabled: boolean) => this.apiRequest('post', '/api/biometric/enabled', { enabled });
+  pairReader = async (serialNumber: string) => this.apiRequest('post', '/api/biometric/device/pair', { serialNumber });
+  unpairReader = async () => this.apiRequest('post', '/api/biometric/device/unpair', {});
+  openDoor = async () => this.apiRequest('post', '/api/biometric/device/open', {});
+  doorCommand = async (commandId: number) => this.apiRequest('get', `/api/biometric/device/commands/${commandId}`);
+  checkins = async (date: string) => this.apiRequest('get', '/api/biometric/checkins', undefined, { date });
+  memberFingerprint = async (id: string) => this.apiRequest('get', `/api/biometric/members/${id}`);
+  startMemberFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/members/${id}/fingerprint`, {});
+  confirmMemberFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/members/${id}/fingerprint/confirm`, {});
+  cancelMemberFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/members/${id}/fingerprint/cancel`, {});
+  staffFingerprint = async (id: string) => this.apiRequest('get', `/api/biometric/staff/${id}`);
+  startStaffFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/staff/${id}/fingerprint`, {});
+  confirmStaffFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/staff/${id}/fingerprint/confirm`, {});
+  cancelStaffFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/staff/${id}/fingerprint/cancel`, {});
+
+  getStaff = async (id: string) => this.apiRequest('get', `/api/staff/${id}`);
+  staffInvite = async (id: string) => this.apiRequest('get', `/api/staff/${id}/invite`);
+  staffMonth = async (id: string, month: string) => this.apiRequest('get', `/api/staff/${id}/attendance`, undefined, { month });
+  staffBoard = async (date?: string) => this.apiRequest('get', '/api/staff/attendance/today', undefined, date ? { date } : undefined);
+
+  getMe = async () => this.apiRequest('get', '/api/auth/me');
+  updateMe = async (body: { name?: string; photo?: string | null }) => this.apiRequest('patch', '/api/auth/me', body);
+  uploadUserPhoto = async (imageUri: string) => {
+    const formData = new FormData();
+    const filename = imageUri.split('/').pop() || 'photo.jpg';
+    const match = /\.(\w+)$/.exec(filename);
+    formData.append('file', { uri: imageUri, name: filename, type: match ? `image/${match[1]}` : 'image/jpeg' } as any);
+    const response: any = await this.apisauce.post('/api/upload/user-photo', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    if (!response.ok) {
+      const message = response?.data?.message ?? "Upload failed";
+      Toast.show({ type: 'error', text1: 'Upload Error', text2: message });
+      return { kind: 'error', message };
+    }
+    return { kind: 'ok', data: response?.data?.data };
+  };
+
+  listRoles = async () => this.apiRequest('get', '/api/roles');
+  createRole = async (body: { name: string; permissions: string[] }) => this.apiRequest('post', '/api/roles', body);
+  updateRole = async (id: string, body: { name?: string; permissions?: string[] }) => this.apiRequest('patch', `/api/roles/${id}`, body);
+  deleteRole = async (id: string) => this.apiRequest('delete', `/api/roles/${id}`);
+
+  upgradeOptions = async (clientId: string) => this.apiRequest('get', '/api/client/upgrade/options', undefined, { clientId });
+  upgradeMembership = async (body: any) => this.apiRequest('post', '/api/client/upgrade', body);
+  // Same paths as CoreWave's invoice edit/delete (a GymKarta bill is one payment line).
+  editPayment = async (clientId: string, paymentId: string, body: { amount: number; method: string; reason: string }) =>
+    this.apiRequest('patch', `/api/client/${clientId}/payments/${paymentId}`, body);
+  deletePayment = async (clientId: string, paymentId: string, reason: string) =>
+    this.apiRequest('delete', `/api/client/${clientId}/payments/${paymentId}`, undefined, { reason });
+  chatUnread = async () => this.apiRequest('get', '/api/chat/unread');
+  chatThreads = async (search?: string) => this.apiRequest('get', '/api/chat/threads', undefined, search ? { search } : undefined);
+  // `before` (an older message's `at`) loads the page before it; without it, the newest page.
+  chatThread = async (target: { memberId?: string | null; phone?: string }, before?: string) =>
+    this.apiRequest('get', '/api/chat/thread', undefined, {
+      ...(target.memberId ? { memberId: target.memberId } : { phone: target.phone }),
+      ...(before ? { before } : {}),
+    });
+  chatSend = async (body: { memberId?: string | null; phone?: string; text: string }) => this.apiRequest('post', '/api/chat/send', body);
+  chatSendTemplate = async (body: { memberId: string; template: string }) => this.apiRequest('post', '/api/chat/send-template', body);
+  memberVisits = async (id: string, month: string) => this.apiRequest('get', `/api/biometric/members/${id}/visits`, undefined, { month });
+
+  report = async (kind: string, from: string, to: string) => this.apiRequest('get', `/api/reports/${kind}`, undefined, { from, to });
 
 }
 

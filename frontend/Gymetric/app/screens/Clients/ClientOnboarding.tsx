@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Platform, ScrollView, StyleSheet, View, ViewStyle } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { Screen } from '@/components/Screen'
@@ -24,8 +25,7 @@ import { useAppTheme } from '@/theme/context'
 import { incrementActionAndReview } from '@/services/storeReviewService'
 import { trackEvent, AnalyticsEvents } from '@/services/analyticsService'
 import { spacing } from '@/theme/spacing'
-import { getAutoShareReceiptPreference } from '@/utils/receiptPreferences'
-import ShareReceiptModal from '@/components/ShareReceiptModal'
+import { useNavigation } from '@react-navigation/native'
 
 const CreateClient = () => {
     const dispatch = useAppDispatch()
@@ -45,9 +45,8 @@ const CreateClient = () => {
     const [validNumber, setValidNumber] = useState<boolean>(true)
     const [duplicateNo, setDuplicateNo] = useState<string>('')
     const [isNoMembershipModalVisible, setIsNoMembershipModalVisible] = useState(false)
-    const [showReceipt, setShowReceipt] = useState(false)
-    const [receiptClient, setReceiptClient] = useState<any>(null)
-    const [receiptPayment, setReceiptPayment] = useState<any>(null)
+    const [noActivePlans, setNoActivePlans] = useState(false)
+    const navigation = useNavigation<any>()
 
     const translateX = useSharedValue(0)
     const animatedStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }))
@@ -120,11 +119,13 @@ const CreateClient = () => {
     const getMemberships = async () => {
         const response = await api.allMemberships()
         if (response.kind === 'ok') {
-            if (response.data.length === 0) {
+            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }))
+            // No plans yet, or every plan switched off: either way there is nothing to sell.
+            if (activePlans.length === 0) {
+                setNoActivePlans(response.data.length > 0)
                 setIsNoMembershipModalVisible(true)
                 return
             }
-            const activePlans = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ₹${item.price}` }))
             const firstMem = activePlans?.[0]
             setSelectedMembership([firstMem])
             handleForm('amount', firstMem?.price)
@@ -152,21 +153,20 @@ const CreateClient = () => {
                 await api.uploadClientProfilePicture(response.data._id, form.primaryDetails.profilePicture)
             }
             dispatch(setLoading({ loading: false }))
-            Toast.show({ type: 'success', text1: 'Member onboarded successfully' })
             trackEvent(AnalyticsEvents.CLIENT_ADDED)
             incrementActionAndReview()
-            if (getAutoShareReceiptPreference() && (form.amountReceived ?? 0) > 0) {
-                setReceiptClient(response.data)
-                setReceiptPayment({
-                    amount: form.amountReceived,
-                    method: form.method,
-                    date: new Date(),
-                    remarks: (form.amountReceived ?? 0) < (form.amount || 0) ? `Partial payment (₹${form.amountReceived} of ₹${form.amount})` : 'Membership',
-                })
-                setShowReceipt(true)
-            } else {
-                goBack()
-            }
+            // The success screen shows what was sold and the receipt; it replaces this wizard.
+            navigation.replace('Membership Success', {
+                kind: 'new',
+                clientId: response.data._id,
+                clientName: response.data.name ?? form.primaryDetails.name,
+                planName: selectedMembership?.[0]?.planName ?? '',
+                startDate: format(form.startDate, 'yyyy-MM-dd'),
+                total: form.amount || 0,
+                discount: form.discount || 0,
+                paid: form.amountReceived || 0,
+                method: form.method,
+            })
         } else {
             dispatch(setLoading({ loading: false }))
         }
@@ -192,22 +192,8 @@ const CreateClient = () => {
                 }}
                 onCancel={() => setDatePicker({ visible: false, type: 'startDate' })}
             />
-            <ShareReceiptModal
-                visible={showReceipt}
-                onClose={() => {
-                    setShowReceipt(false)
-                    goBack()
-                }}
-                gym={gymInfo}
-                client={receiptClient}
-                payment={receiptPayment}
-                membership={{
-                    planName: selectedMembership?.[0]?.planName,
-                    startDate: form.startDate,
-                }}
-            />
 
-            <ClientWizardStepper steps={Steps} currentStep={currentStep} onBack={handleStepperBack} title="Add Member" />
+            <ClientWizardStepper steps={Steps} currentStep={currentStep} onBack={handleStepperBack} title="Add Client" />
 
             <Animated.View style={[{ flex: 1 }, animatedStyle]}>
                 <ScrollView
@@ -253,12 +239,12 @@ const CreateClient = () => {
 
             <CustomModal
                 visible={isNoMembershipModalVisible}
-                title="No Memberships Found"
-                message="Create a membership plan before adding a member."
-                confirmText="Create"
-                cancelText="Go Back"
+                title={noActivePlans ? "All your plans are off" : "Add your plans first"}
+                message={noActivePlans ? "Turn on a plan in Memberships to add clients on it." : "Every client joins on a plan. Set your prices once and you'll come straight back here."}
+                confirmText={noActivePlans ? "Open plans" : "Add plans"}
+                cancelText="Not now"
                 onCancel={() => { setIsNoMembershipModalVisible(false); goBack() }}
-                onConfirm={() => { setIsNoMembershipModalVisible(false); goBack(); navigate("Memberships") }}
+                onConfirm={() => { setIsNoMembershipModalVisible(false); navigation.replace(noActivePlans ? "Memberships" : "Starter Plans", noActivePlans ? undefined : { next: "Add Client" }) }}
             />
         </Screen>
     )

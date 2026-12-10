@@ -7,6 +7,7 @@ export type PeriodId =
   | 'this_month'
   | 'last_month'
   | 'last_6_months'
+  | 'last_12_months'
   | 'custom'
 
 export type PeriodOption = { id: PeriodId; label: string }
@@ -15,6 +16,7 @@ export const REVENUE_PERIODS: PeriodOption[] = [
   { id: 'this_month', label: 'This month' },
   { id: 'last_month', label: 'Last month' },
   { id: 'last_6_months', label: 'Last 6 months' },
+  { id: 'last_12_months', label: 'Last 12 months' },
 ]
 
 export const ACTIVITY_PERIODS: PeriodOption[] = [
@@ -52,6 +54,9 @@ export function periodBounds(id: PeriodId, customFrom?: Date, customTo?: Date) {
     case 'last_6_months':
       from = startOfMonth(subMonths(today, 5))
       break
+    case 'last_12_months':
+      from = startOfMonth(subMonths(today, 11))
+      break
     case 'custom':
       from = startOfDay(customFrom || today)
       toInclusive = startOfDay(customTo || today)
@@ -60,11 +65,12 @@ export function periodBounds(id: PeriodId, customFrom?: Date, customTo?: Date) {
   return { from: ymd(from), to: ymd(toInclusive), fromDate: from, toDate: toInclusive }
 }
 
-export function rangeError(from: Date, to: Date) {
+// Same caps as the server: revenue views go up to 24 months, activity to 6.
+export function rangeError(from: Date, to: Date, maxMonths = 6) {
   const a = startOfDay(from)
   const b = startOfDay(to)
   if (b < a) return 'End date must be on or after start date'
-  if (b > addMonths(a, 6)) return 'Range cannot exceed 6 months'
+  if (b > addMonths(a, maxMonths)) return `Range cannot exceed ${maxMonths} months`
   return null
 }
 
@@ -76,5 +82,5 @@ export function periodLabel(id: PeriodId, customFrom?: Date, customTo?: Date) {
   return match?.label || 'This month'
 }
 
-export const customMinDate = () => subMonths(startOfDay(new Date()), 6)
+export const customMinDate = (monthsBack = 6) => subMonths(startOfDay(new Date()), monthsBack)
 export const customMaxDate = () => new Date()

@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Pressable, View, ViewStyle } from 'react-native'
 import React, { FC, Dispatch, SetStateAction, useRef, useCallback } from 'react'
 import { BottomSheetModal, BottomSheetBackdrop, BottomSheetFlatList } from '@gorhom/bottom-sheet'
@@ -13,6 +14,9 @@ import { ClientOnBoardingType } from '@/utils/types'
 import DependentCard from './DependentCard'
 import { alreadyExists } from '@/utils/Helper'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
+
+// planType is stored with the old 'indivisual' spelling; show readable labels.
+const planTypeLabel = (type?: string) => ({ indivisual: 'Individual', couple: 'Couple', group: 'Group' } as Record<string, string>)[type ?? ''] ?? type ?? ''
 import { Calendar, Users, Check } from 'lucide-react-native'
 
 type Props = {
@@ -48,6 +52,7 @@ const SelectMembership: FC<Props> = ({
     const selectPlan = (plan: any) => {
         setSelectedMembership([plan])
         handleForm('amount', plan.price)
+        handleForm('discount', 0) // a new plan starts at its own price
         handleForm('amountReceived', plan.price)
         handleForm('dependents', [])
         bottomSheetModalRef.current?.dismiss()
@@ -109,7 +114,7 @@ const SelectMembership: FC<Props> = ({
                                 {selected.planName}
                             </Text>
                             <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>
-                                {getDuration(selected)} · {selected.planType}
+                                {getDuration(selected)} · {planTypeLabel(selected.planType)}
                             </Text>
                         </>
                     ) : (
@@ -121,7 +126,7 @@ const SelectMembership: FC<Props> = ({
                 <View style={{ alignItems: 'center', flexDirection: 'row', gap: spacing.xs }}>
                     {selected && (
                         <Text weight="bold" size="lg" style={{ color: colors.primary }}>
-                            ₹{selected.price}
+                            {rupees(selected.price)}
                         </Text>
                     )}
                     <Ionicons name="chevron-down" size={20} color={colors.textDim} />
@@ -170,10 +175,10 @@ const SelectMembership: FC<Props> = ({
                             >
                                 <View style={{ flex: 1 }}>
                                     <Text weight="semiBold" size="md" style={{ color: colors.text }}>{plan.planName}</Text>
-                                    <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{getDuration(plan)} · {plan.planType}</Text>
+                                    <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{getDuration(plan)} · {planTypeLabel(plan.planType)}</Text>
                                 </View>
                                 <View style={{ alignItems: 'flex-end' }}>
-                                    <Text weight="bold" size="lg" style={{ color: colors.text }}>₹{plan.price}</Text>
+                                    <Text weight="bold" size="lg" style={{ color: colors.text }}>{rupees(plan.price)}</Text>
                                     {isSelected && (
                                         <View style={[themed($check), { backgroundColor: colors.primary }]}>
                                             <Check size={14} color={colors.background} />

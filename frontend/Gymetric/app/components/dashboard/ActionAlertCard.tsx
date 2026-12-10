@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, Pressable, ViewStyle, TextStyle } from 'react-native'
-import { ChevronRight } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { Text } from '@/components/Text'
@@ -50,9 +49,6 @@ export function ActionAlertCard({
             <Text style={themed($secondaryButtonText)} text={secondaryAction} />
           </Pressable>
         )}
-        <Pressable style={themed($navButton)} onPress={onPrimaryPress}>
-          <ChevronRight size={20} color={colors.text} />
-        </Pressable>
       </View>
     </View>
   )
@@ -78,4 +74,3 @@ const $button: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({ flex: 1, bac
 const $buttonText: ThemedStyle<TextStyle> = ({ colors, typography }) => ({ color: colors.background, fontWeight: typography.semiBold, fontSize: 14 })
 const $secondaryButton: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({ paddingVertical: 10, paddingHorizontal: spacing.md, borderRadius: 12, borderWidth: 1, borderColor: colors.border })
 const $secondaryButtonText: ThemedStyle<TextStyle> = ({ colors, typography }) => ({ color: colors.text, fontWeight: typography.medium, fontSize: 13 })
-const $navButton: ThemedStyle<ViewStyle> = ({ colors }) => ({ width: 46, height: 46, borderRadius: 12, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border })

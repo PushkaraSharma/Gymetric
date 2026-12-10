@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { Screen } from '@/components/Screen';
@@ -21,9 +22,8 @@ import { format } from 'date-fns';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { DEVICE_WIDTH } from '@/utils/Constants';
 import { validateNextStep } from '@/utils/Helper';
-import { getAutoShareReceiptPreference } from '@/utils/receiptPreferences';
+import { useNavigation } from '@react-navigation/native';
 import { getRenewalStartDate, getRenewalStartDateNote } from '@/utils/renewalStartDate';
-import ShareReceiptModal from '@/components/ShareReceiptModal';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 
 const RenewMembership = ({ route }: any) => {
@@ -41,14 +41,13 @@ const RenewMembership = ({ route }: any) => {
     const [form, setForm] = useState<ClientOnBoardingType>({ primaryDetails: { id: client?._id, name: client?.name, phoneNumber: client?.phoneNumber, gender: client?.gender }, amount: 0, amountReceived: 0, method: 'Cash', startDate: newStartDate, dependents: [] });
     const Steps = ["Membership", "Payment"] as STEPS[];
     const [currentStep, setCurrentStep] = useState<STEPS>("Membership");
+    const [noActivePlans, setNoActivePlans] = useState(false);
     const [memberships, setMemberships] = useState<{ [key: string]: any }[]>([]);
     const [selectedMembership, setSelectedMembership] = useState<{ [key: string]: any }[]>([]);
     const [duplicateNo, setDuplicateNo] = useState<string>('');
-    const [showReceipt, setShowReceipt] = useState(false);
+    const navigation = useNavigation<any>();
     const [showLapseModal, setShowLapseModal] = useState(false);
     const [lapseAcknowledged, setLapseAcknowledged] = useState(false);
-    const [receiptClient, setReceiptClient] = useState<any>(null);
-    const [receiptPayment, setReceiptPayment] = useState<any>(null);
     const translateX = useSharedValue(0);
 
     const animatedStyle = useAnimatedStyle(() => ({
@@ -124,7 +123,8 @@ const RenewMembership = ({ route }: any) => {
     const getMemberships = async () => {
         const response = await api.allMemberships();
         if (response.kind === 'ok') {
-            const memberships = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ₹${item.price}` }));
+            const memberships = response.data.filter((item: any) => item.active).map((item: any) => ({ ...item, label: `${item.planName} - ${rupees(item.price)}` }));
+            if (memberships.length === 0) return setNoActivePlans(true);
             const defaultMem = memberships.find((item: any) => item._id === client?.activeMembership?.planId) ?? memberships?.[0];
             setSelectedMembership([defaultMem]);
             handleForm('amount', defaultMem?.price);
@@ -139,21 +139,20 @@ const RenewMembership = ({ route }: any) => {
         const response = await api.renewMembership(body);
         dispatch(setLoading({ loading: false }));
         if (response.kind == 'ok') {
-            Toast.show({ type: 'success', text1: 'Membership renewed successfully' });
             trackEvent(AnalyticsEvents.MEMBERSHIP_RENEWED);
             incrementActionAndReview();
-            if (getAutoShareReceiptPreference() && (form.amountReceived ?? 0) > 0) {
-                setReceiptClient(response.data);
-                setReceiptPayment({
-                    amount: form.amountReceived,
-                    method: form.method,
-                    date: new Date(),
-                    remarks: (form.amountReceived ?? 0) < (form.amount || 0) ? `Partial payment (₹${form.amountReceived} of ₹${form.amount})` : 'Membership renewal',
-                });
-                setShowReceipt(true);
-            } else {
-                goBack();
-            }
+            // The success screen shows what was sold and the receipt; it replaces this wizard.
+            navigation.replace('Membership Success', {
+                kind: 'renew',
+                clientId: form.primaryDetails?.id,
+                clientName: form.primaryDetails?.name ?? client?.name ?? '',
+                planName: selectedMembership?.[0]?.planName ?? '',
+                startDate: format(form.startDate, 'yyyy-MM-dd'),
+                total: form.amount || 0,
+                discount: form.discount || 0,
+                paid: form.amountReceived || 0,
+                method: form.method,
+            });
         }
     };
 
@@ -180,6 +179,16 @@ const RenewMembership = ({ route }: any) => {
                 onCancel={() => setDatePicker(false)}
             />
             <ConfirmationModal
+                visible={noActivePlans}
+                variant="warning"
+                title="No plans to renew on"
+                message="All your plans are switched off. Turn one on in Memberships, then renew."
+                cancelText="Not now"
+                confirmText="Open plans"
+                onClose={() => { setNoActivePlans(false); goBack(); }}
+                onConfirm={() => { setNoActivePlans(false); navigation.replace('Memberships'); }}
+            />
+            <ConfirmationModal
                 visible={showLapseModal}
                 variant="warning"
                 title="Membership renew"
@@ -191,20 +200,6 @@ const RenewMembership = ({ route }: any) => {
                     setShowLapseModal(false);
                     setLapseAcknowledged(true);
                     moveStep('next');
-                }}
-            />
-            <ShareReceiptModal
-                visible={showReceipt}
-                onClose={() => {
-                    setShowReceipt(false);
-                    goBack();
-                }}
-                gym={gymInfo}
-                client={receiptClient || client}
-                payment={receiptPayment}
-                membership={{
-                    planName: selectedMembership?.[0]?.planName,
-                    startDate: form.startDate,
                 }}
             />
             <View style={{ flex: 1 }}>

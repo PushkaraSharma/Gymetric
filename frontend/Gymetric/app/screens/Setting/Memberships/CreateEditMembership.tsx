@@ -8,7 +8,7 @@ import { Button } from '@/components/Button'
 import { Ionicons } from '@expo/vector-icons'
 import { TextField } from '@/components/TextField'
 import { useAppDispatch, useAppSelector } from '@/redux/Hooks'
-import { selectLoading, setGymInfo, setLoading } from '@/redux/state/GymStates'
+import { selectLoading, setLoading } from '@/redux/state/GymStates'
 import { ThemedStyle } from '@/theme/types'
 import { useAppTheme } from '@/theme/context'
 import { api } from '@/services/Api'
@@ -24,7 +24,7 @@ import { Radio } from '@/components/Toggle/Radio'
 type MembershipType = {
   planName: string,
   description: string,
-  price: number,
+  price: string,
   isTrial: boolean,
   active: boolean,
   planType: 'indivisual' | 'couple' | 'group',
@@ -52,15 +52,18 @@ const CreateEditMembership = ({ navigation, route }: any) => {
     setForm(prev => {
       const updated = { ...prev, [field]: value };
       if (field === 'planType' && value !== 'group') {
-        updated.membersAllowed = value === 'individual' ? 1 : 2;
+        updated.membersAllowed = value === 'indivisual' ? 1 : 2;
       }
       return updated;
     });
   };
   const validate = () => {
     let msg = '';
-    if (!form.planName) msg = 'Please enter name of membership';
-    else if (Number(duration) === 0) msg = 'Please enter duration of membership';
+    const days = Number(duration);
+    const price = Number(form.price);
+    if (!form.planName.trim()) msg = 'Enter a name for the plan';
+    else if (form.price.trim() === '' || !Number.isFinite(price) || price < 0 || (price === 0 && !form.isTrial)) msg = 'Enter the plan price';
+    else if (!Number.isInteger(days) || days < 1) msg = `Enter how many ${durationType.toLowerCase()} the plan lasts`;
     else if (form.planType === 'group' && form.membersAllowed <= 1) msg = 'Please enter more than 1 person for group plan';
     if (msg) {
       Toast.show({ type: 'error', text1: msg });
@@ -72,12 +75,12 @@ const CreateEditMembership = ({ navigation, route }: any) => {
 
   const createOrUpdate = async () => {
     if (!validate()) return;
-    const body: any = { ...form, price: Number(form.price), durationInDays: durationType === 'Days' ? Number(duration) : 0, durationInMonths: durationType === 'Months' ? Number(duration) : 0 };
+    const body: any = { ...form, planName: form.planName.trim(), price: Number(form.price), durationInDays: durationType === 'Days' ? Number(duration) : 0, durationInMonths: durationType === 'Months' ? Number(duration) : 0 };
     if (membership) body['id'] = membership?._id;
     dispatch(setLoading({ loading: true }));
     const response = membership ? await api.updateMembership(body) : await api.createMembership(body);
     if (response.kind === 'ok') {
-      dispatch(setGymInfo({ gymInfo: response.data }));
+      api.gymInfo();
       Toast.show({ type: 'success', text1: `Membership ${membership ? 'updated' : 'created'} successfully` });
       if (!membership) {
         trackEvent(AnalyticsEvents.MEMBERSHIP_PLAN_CREATED);
@@ -130,10 +133,11 @@ const CreateEditMembership = ({ navigation, route }: any) => {
             <Text style={themed($label)}>Plan Type</Text>
             <View style={[$styles.flexRow]}>
               {
-                ['Indivisual', 'Couple', 'Group'].map((type: string, index: number) => (
-                  <Pressable key={index} style={{ flexDirection: 'row', alignItems: 'center' }} onPress={() => { handleForm('planType', type.toLowerCase()) }}>
-                    <Radio value={form.planType === type?.toLowerCase()} onValueChange={(val) => { val && handleForm('planType', type.toLowerCase()) }} />
-                    <Text style={{ marginLeft: 5 }}>{type}</Text>
+                // planType keeps the stored 'indivisual' spelling; only the label is corrected.
+                ([['indivisual', 'Individual'], ['couple', 'Couple'], ['group', 'Group']] as const).map(([type, label]) => (
+                  <Pressable key={type} style={{ flexDirection: 'row', alignItems: 'center' }} onPress={() => { handleForm('planType', type) }}>
+                    <Radio value={form.planType === type} onValueChange={(val) => { val && handleForm('planType', type) }} />
+                    <Text style={{ marginLeft: 5 }}>{label}</Text>
                   </Pressable>
                 ))
               }
@@ -154,12 +158,12 @@ const CreateEditMembership = ({ navigation, route }: any) => {
           </View>
           <TextField
             ref={priceRef}
-            value={form.price.toString()}
-            onChangeText={(val) => { handleForm('price', Number(val)) }}
+            value={form.price}
+            onChangeText={(val) => { handleForm('price', val.replace(/[^\d.]/g, '')) }}
             containerStyle={themed($textField)}
             autoCorrect={false}
             keyboardType='number-pad'
-            label="Price & Status"
+            label="Price"
             placeholder="0.00"
             returnKeyType="next"
             onSubmitEditing={() => durationRef.current?.focus()}
@@ -215,8 +219,8 @@ const CreateEditMembership = ({ navigation, route }: any) => {
       </View>
       <CustomModal
         visible={isDeleteModalVisible}
-        title="Delete Membership"
-        message={`Are you sure you want to delete this membership plan?\nThis action cannot be undone.`}
+        title="Delete plan"
+        message={`Delete ${membership?.planName ?? 'this plan'}? If any client has bought it, it's switched off instead, so their memberships stay as they are.`}
         confirmText="Delete"
         cancelText="Cancel"
         type="destructive"
@@ -226,8 +230,10 @@ const CreateEditMembership = ({ navigation, route }: any) => {
           dispatch(setLoading({ loading: true }));
           const response = await api.deleteMembership(membership._id);
           if (response.kind === 'ok') {
-            dispatch(setGymInfo({ gymInfo: response.data }));
-            Toast.show({ type: 'success', text1: 'Membership deleted successfully' });
+            api.gymInfo();
+            // The server keeps (and switches off) a plan that clients bought; it's then still in the list.
+            const kept = Array.isArray(response.data) && response.data.some((p: any) => p._id === membership._id);
+            Toast.show({ type: 'success', text1: kept ? 'Plan switched off' : 'Plan deleted', text2: kept ? 'Clients on it keep their memberships.' : undefined });
             goBack();
           }
           dispatch(setLoading({ loading: false }));
