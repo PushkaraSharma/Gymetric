@@ -1,8 +1,10 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
-import { and, count, desc, eq, gte, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { branchSettings, members, messageLogs } from '../db/schema.js';
+import { branchSettings, members, messageLogs, users } from '../db/schema.js';
+import { loadAccess } from '../services/access.js';
+import { sendExpoPushMany, type ExpoPushMessage } from '../services/pushNotificationService.js';
 import { MESSAGE_LOG_STATUSES } from '../utils/Constants.js';
 import { getISTMidnightToday, addUtcDays } from '../utils/timeUtils.js';
 import { shouldApplyWhatsAppStatus } from '../utils/whatsappStatus.js';
@@ -142,9 +144,38 @@ const inboundText = (message: any) => {
     }
 };
 
+const pushPreview = (body: string) => {
+    if (body.startsWith('[Photo]')) return 'Sent a photo';
+    if (body === '[Voice message]') return 'Sent a voice message';
+    if (body === '[Video]') return 'Sent a video';
+    if (body.startsWith('[Document]')) return 'Sent a document';
+    return body.length > 120 ? `${body.slice(0, 117)}...` : body;
+};
+
+// Tells staff who can chat that a client replied. Access is checked now, not when the token was saved.
+const notifyInbound = async (
+    branchId: string,
+    msg: { title: string; body: string; memberId: string | null; phone: string; name: string | null }
+) => {
+    const staffRows = await db.select({ id: users.id, token: users.expoPushToken }).from(users)
+        .where(and(eq(users.branchId, branchId), isNotNull(users.expoPushToken), eq(users.pushNotificationsEnabled, true)));
+    const tokens = new Set<string>();
+    for (const row of staffRows) {
+        if (!row.token || tokens.has(row.token)) continue;
+        const access = await loadAccess(row.id);
+        if (!access?.isActive || !access.permissions.includes('whatsapp.chat')) continue;
+        if (!access.plan.features.includes('whatsapp')) continue;
+        tokens.add(row.token);
+    }
+    if (!tokens.size) return;
+    const data = { type: 'whatsapp', memberId: msg.memberId, phone: msg.phone, name: msg.name };
+    const messages: ExpoPushMessage[] = [...tokens].map((to) => ({ to, title: msg.title, body: msg.body, data }));
+    await sendExpoPushMany(messages);
+};
+
 const storeInbound = async (phoneNumberId: string | undefined, messages: any[], contacts: any[]) => {
     if (!phoneNumberId) return;
-    const [setting] = await db.select({ branchId: branchSettings.branchId }).from(branchSettings)
+    const [setting] = await db.select({ branchId: branchSettings.branchId, active: branchSettings.whatsappActive }).from(branchSettings)
         .where(eq(branchSettings.whatsappPhoneNumberId, phoneNumberId)).limit(1);
     if (!setting) {
         console.warn('WhatsApp inbound for unknown phone number id');
@@ -152,14 +183,15 @@ const storeInbound = async (phoneNumberId: string | undefined, messages: any[], 
     }
     for (const message of messages) {
         const from = String(message?.from ?? '');
-        if (!from || !message?.id) continue;
+        // Reactions aren't replies: they must not count as unread or reopen the 24h window.
+        if (!from || !message?.id || message.type === 'reaction') continue;
         const local = from.slice(-10);
-        const [member] = await db.select({ id: members.id }).from(members)
+        const [member] = await db.select({ id: members.id, name: members.name }).from(members)
             .where(and(eq(members.branchId, setting.branchId), eq(members.phoneNumber, local)))
             .limit(1);
         const name = contacts.find((c: any) => c?.wa_id === from)?.profile?.name;
         const body = inboundText(message);
-        await db.insert(messageLogs).values({
+        const [inserted] = await db.insert(messageLogs).values({
             branchId: setting.branchId,
             memberId: member?.id ?? null,
             channel: 'whatsapp',
@@ -171,7 +203,16 @@ const storeInbound = async (phoneNumberId: string | undefined, messages: any[], 
             providerMessageId: message.id,
             sentAt: message.timestamp ? new Date(Number(message.timestamp) * 1000) : new Date(),
             statusUpdatedAt: new Date(),
-        }).onConflictDoNothing();
+        }).onConflictDoNothing().returning({ id: messageLogs.id });
+        // Meta retries deliver the same message again; only a fresh insert may notify.
+        if (!inserted || !setting.active) continue;
+        notifyInbound(setting.branchId, {
+            title: member?.name || name || `+${from}`,
+            body: pushPreview(body),
+            memberId: member?.id ?? null,
+            phone: local,
+            name: member?.name ?? name ?? null,
+        }).catch((e) => console.error('WhatsApp inbound push error:', e?.message ?? e));
     }
 };
 

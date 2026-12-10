@@ -17,7 +17,7 @@ import { ThemedStyle } from '@/theme/types'
 import { navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
 import { useFeature, usePermissions } from '@/utils/permissions'
-import { refreshChatUnread, useChatUnread } from '@/utils/chatUnread'
+import { onChatActivity, refreshChatUnread, showingChat, useChatUnread } from '@/utils/chatUnread'
 import { whatsappTemplateLabel } from '@/utils/whatsappLabels'
 
 export type ChatThread = {
@@ -102,7 +102,13 @@ function Chats() {
   useFocusEffect(useCallback(() => {
     load()
     const timer = setInterval(load, 20_000)
-    return () => clearInterval(timer)
+    const leave = showingChat({ kind: 'list' })
+    const off = onChatActivity(load)
+    return () => {
+      clearInterval(timer)
+      leave()
+      off()
+    }
   }, [load]))
 
   return (

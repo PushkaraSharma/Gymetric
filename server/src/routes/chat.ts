@@ -155,9 +155,11 @@ export async function chatRoutes(fastify: FastifyInstance) {
             .orderBy(desc(messageLogs.sentAt)).limit(THREAD_PAGE + 1);
         const hasMore = rows.length > THREAD_PAGE;
         if (hasMore) rows.pop();
-        // Opening the thread (the newest page) is what marks the client's messages as seen.
-        const unseen = before ? [] : rows.filter(({ log }) => log.direction === "in" && !log.seenAt).map(({ log }) => log.id);
-        if (unseen.length) await db.update(messageLogs).set({ seenAt: new Date() }).where(inArray(messageLogs.id, unseen));
+        // Opening the thread (the newest page) marks all of the client's messages as seen, not just this page.
+        if (!before) {
+            await db.update(messageLogs).set({ seenAt: new Date() })
+                .where(and(where, eq(messageLogs.direction, "in"), isNull(messageLogs.seenAt)));
+        }
 
         const lastIn = await lastInboundAt(gymId, target);
         const windowEndsAt = lastIn && Date.now() - lastIn.getTime() < DAY_MS ? new Date(lastIn.getTime() + DAY_MS) : null;

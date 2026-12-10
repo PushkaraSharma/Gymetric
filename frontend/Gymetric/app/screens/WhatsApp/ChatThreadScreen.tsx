@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Platform, Pressable, TextInput, View, ViewStyle, TextStyle } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
@@ -12,7 +12,7 @@ import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
-import { refreshChatUnread } from '@/utils/chatUnread'
+import { onChatActivity, refreshChatUnread, showingChat } from '@/utils/chatUnread'
 import { whatsappTemplateLabel } from '@/utils/whatsappLabels'
 
 type Message = {
@@ -116,11 +116,25 @@ const ChatThreadScreen = ({ route }: any) => {
     }
   }
 
+  // Meta reports sent/delivered a second or two after a send; look again soon instead of waiting for the 15s refresh.
+  const followUps = useRef<ReturnType<typeof setTimeout>[]>([])
+  const loadAfterSend = () => {
+    load()
+    followUps.current.push(setTimeout(load, 2_000), setTimeout(load, 5_000))
+  }
+  useEffect(() => () => followUps.current.forEach(clearTimeout), [])
+
   useFocusEffect(useCallback(() => {
     load()
     const timer = setInterval(load, 15_000)
-    return () => clearInterval(timer)
-  }, [load]))
+    const leave = showingChat({ kind: 'thread', memberId: params.memberId, phone: params.phone })
+    const off = onChatActivity(load)
+    return () => {
+      clearInterval(timer)
+      leave()
+      off()
+    }
+  }, [load, params.memberId, params.phone]))
 
   const windowOpen = !!thread?.windowEndsAt && new Date(thread.windowEndsAt).getTime() > Date.now()
   const hoursLeft = windowOpen ? Math.max(1, Math.round((new Date(thread!.windowEndsAt!).getTime() - Date.now()) / 3_600_000)) : 0
@@ -133,7 +147,7 @@ const ChatThreadScreen = ({ route }: any) => {
     setSending(false)
     if (response.kind === 'ok') {
       setText('')
-      load()
+      loadAfterSend()
     }
   }
 
@@ -147,7 +161,7 @@ const ChatThreadScreen = ({ route }: any) => {
           const response = await api.chatSendTemplate({ memberId: thread.memberId!, template: template.key })
           if (response.kind === 'ok') {
             Toast.show({ type: 'success', text1: `${template.label} sent` })
-            load()
+            loadAfterSend()
           }
         },
       },

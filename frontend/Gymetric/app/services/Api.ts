@@ -179,6 +179,10 @@ export class Api {
     return await this.apiRequest('post', '/api/user/push-token', { expoPushToken });
   };
 
+  removePushToken = async () => {
+    return await this.apiRequest('delete', '/api/user/push-token', null);
+  };
+
   updatePushPrefs = async (body: any) => {
     return await this.apiRequest('patch', '/api/user/push-prefs', body);
   };

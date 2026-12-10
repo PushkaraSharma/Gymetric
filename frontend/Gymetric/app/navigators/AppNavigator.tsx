@@ -56,6 +56,7 @@ import RoleScreen from "@/screens/Setting/Access/RoleScreen"
 import { trackScreenView } from "@/services/analyticsService"
 import { registerPushToken } from "@/services/pushNotificationService"
 import { SessionBootstrapOverlay } from "@/components/SessionBootstrapOverlay"
+import { useNotificationNavigation } from "@/utils/useNotificationNavigation"
 import React, { useEffect } from "react"
 
 const getActiveRouteName = (state: NavigationState | undefined): string | undefined => {
@@ -80,6 +81,8 @@ const AppStack = () => {
       registerPushToken();
     }
   }, [authToken]);
+
+  useNotificationNavigation();
 
   return (
     <>

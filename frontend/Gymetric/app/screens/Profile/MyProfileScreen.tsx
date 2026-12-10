@@ -22,6 +22,7 @@ import {
   Sun,
 } from 'lucide-react-native'
 import Toast from 'react-native-toast-message'
+import { clearChatBadge } from '@/utils/chatUnread'
 import { Screen } from '@/components/Screen'
 import { Text } from '@/components/Text'
 import { EditProfileSheet, EditProfileSheetRef } from '@/components/profile/EditProfileSheet'
@@ -89,8 +90,11 @@ const MyProfileScreen = () => {
   const shareApp = () =>
     Share.share({ message: `I run my gym on GymKarta: clients, renewals and payments in one app. ${WEBSITE_URL}` })
 
-  const logout = () => {
+  const logout = async () => {
     trackEvent(AnalyticsEvents.SIGN_OUT)
+    // Stop pushes for this device; never block logout on it.
+    try { await api.removePushToken() } catch { }
+    clearChatBadge()
     setAnalyticsUser(null)
     setCrashlyticsUser(null)
     remove('authToken')

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { serializePushPrefs } from '../db/serializers.js';
@@ -19,12 +19,27 @@ export const savePushToken = async (request: any, reply: any) => {
             return reply.status(400).send({ success: false, error: 'Push token is required.' });
         }
 
+        // A token belongs to one phone; whoever logged in there last owns it.
+        await db.update(users).set({ expoPushToken: null, updatedAt: new Date() })
+            .where(and(eq(users.expoPushToken, expoPushToken), ne(users.id, userId)));
+
         const [user] = await db.update(users)
             .set({ expoPushToken, updatedAt: new Date() })
             .where(eq(users.id, userId))
             .returning();
 
         return reply.send({ success: true, data: user ? { ...serializePushPrefs(user), expoPushToken: user.expoPushToken } : null });
+    } catch (error: any) {
+        request.log.error(error);
+        return reply.status(500).send({ success: false, error: error.message });
+    }
+};
+
+export const deletePushToken = async (request: any, reply: any) => {
+    try {
+        await db.update(users).set({ expoPushToken: null, updatedAt: new Date() })
+            .where(eq(users.id, request.user.userId));
+        return reply.send({ success: true });
     } catch (error: any) {
         request.log.error(error);
         return reply.status(500).send({ success: false, error: error.message });
