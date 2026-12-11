@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs one GymKarta daily job against the local API.
-# Usage: gymkarta-cron expiry | push-summary
+# Usage: gymkarta-cron expiry | reminders | push-summary
 #
-# Runs once per cron trigger and never retries: both jobs send WhatsApp or push
+# Runs once per cron trigger and never retries: every job sends WhatsApp or push
 # messages, so a retry could send duplicates. If a run fails, the log shows it
 # and the next scheduled run picks up the state.
 set -eu
@@ -10,9 +10,10 @@ set -eu
 job="${1:-}"
 case "$job" in
   expiry) path=/api/system/run-expiry-check ;;
+  reminders) path=/api/system/run-reminders ;;
   push-summary) path=/api/system/run-push-summary ;;
   *)
-    echo "usage: $0 expiry | push-summary" >&2
+    echo "usage: $0 expiry | reminders | push-summary" >&2
     exit 2
     ;;
 esac

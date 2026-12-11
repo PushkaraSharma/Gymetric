@@ -25,6 +25,7 @@ import {
     getISTMidnightToday,
     getNowIST,
     parseToISTMidnight,
+    parseToISTEndOfDay,
     calculateMembershipExpiry,
     formatShortDate,
     formatDisplayDate,
@@ -889,9 +890,7 @@ export const amendMembership = async (request: FastifyRequest, reply: FastifyRep
             }
 
             if (endDate) {
-                const parsedEnd = new Date(parseToISTMidnight(endDate));
-                parsedEnd.setHours(23, 59, 59, 999);
-                next.endDate = parsedEnd;
+                next.endDate = parseToISTEndOfDay(endDate);
             } else if (planId && startDate) {
                 next.endDate = calculateMembershipExpiry(next.startDate, plan.durationInMonths, plan.durationInDays);
             }

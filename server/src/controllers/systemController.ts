@@ -5,7 +5,7 @@ import { db } from '../db/client.js';
 import { activities, branchSettings, memberships, membershipMembers, members, users } from '../db/schema.js';
 import { findBranch, findMember, findPackage, findSettings } from '../db/queries.js';
 import { whatsappConfig } from '../db/serializers.js';
-import { getISTMidnightToday, formatShortDate } from "../utils/timeUtils.js";
+import { getISTMidnightToday, getNowIST, formatShortDate } from "../utils/timeUtils.js";
 import { sendWhatsAppTemplate } from "../services/Whatsapp.js";
 import { sendExpoPush } from "../services/pushNotificationService.js";
 import { invalidateClientCachesMany } from "../utils/cache.js";
@@ -97,13 +97,40 @@ export const performExpiryChecks = async (request: FastifyRequest, reply: Fastif
             }
         }
 
-        // STEP 3: SEND REMINDERS (Upcoming Expiries)
+        // STEP 3: PRUNE OLD ACTIVITY
+        await db.delete(activities).where(lt(activities.date, dayjs().subtract(ACTIVITY_RETENTION_DAYS, 'day').toDate()));
+
+        if (affectedGymIds.size > 0) {
+            invalidateClientCachesMany(affectedGymIds);
+            console.log(`Invalidated client caches for ${affectedGymIds.size} gym(s)`);
+        }
+
+        return reply.status(200).send({ success: true, data: { message: 'Expiry check completed successfully' } });
+    } catch (error: any) {
+        console.error('CRON Error:', error);
+        return reply.status(500).send({ success: false, error: error.message });
+    }
+};
+
+// Upcoming-expiry WhatsApp reminders. Runs at 08:00 IST so members aren't messaged overnight.
+export const performReminders = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+        const { secret } = request.body as { secret: string };
+        if (secret !== process.env.CRON_SECRET) {
+            return reply.status(401).send({ success: false, message: 'Unauthorized' });
+        }
+
+        const today = getISTMidnightToday();
+        console.log('Running Daily WhatsApp Reminders...', today);
+        let remindersSent = 0;
+
         const allSettings = await db.select().from(branchSettings)
             .where(and(eq(branchSettings.whatsappActive, true), eq(branchSettings.whatsappSendOnReminder, true)));
         for (const setting of allSettings) {
             const reminderDays = setting.whatsappReminderDays || 1;
-            const targetDateStart = dayjs(today).add(reminderDays, 'day').startOf('day').toDate();
-            const targetDateEnd = dayjs(today).add(reminderDays, 'day').endOf('day').toDate();
+            const targetDay = getNowIST(today).add(reminderDays, 'day');
+            const targetDateStart = targetDay.startOf('day').toDate();
+            const targetDateEnd = targetDay.endOf('day').toDate();
             const expiringMemberships = await db.select().from(memberships).where(and(
                 eq(memberships.branchId, setting.branchId),
                 inArray(memberships.status, ['active', 'trial']),
@@ -126,22 +153,15 @@ export const performExpiryChecks = async (request: FastifyRequest, reply: Fastif
                         const remainingDays = dayjs(memb.endDate).diff(today, 'day');
                         const params = [primaryMember.name, gym?.name, remainingDays, formatShortDate(memb.endDate)];
                         await sendWhatsAppTemplate(`91${primaryMember.phoneNumber}`, "renewal", params, whatsappConfig(setting), gym?.name, { gymId: setting.branchId, clientId: primaryMember.id });
+                        remindersSent++;
                     }
                 }
             }
         }
 
-        // STEP 4: PRUNE OLD ACTIVITY
-        await db.delete(activities).where(lt(activities.date, dayjs().subtract(ACTIVITY_RETENTION_DAYS, 'day').toDate()));
-
-        if (affectedGymIds.size > 0) {
-            invalidateClientCachesMany(affectedGymIds);
-            console.log(`Invalidated client caches for ${affectedGymIds.size} gym(s)`);
-        }
-
-        return reply.status(200).send({ success: true, data: { message: 'Expiry check completed successfully' } });
+        return reply.status(200).send({ success: true, data: { message: 'Reminders completed', remindersSent } });
     } catch (error: any) {
-        console.error('CRON Error:', error);
+        console.error('Reminders Error:', error);
         return reply.status(500).send({ success: false, error: error.message });
     }
 };
@@ -184,7 +204,7 @@ export const performPushSummary = async (request: FastifyRequest, reply: Fastify
                 db.select({ value: count() }).from(members)
                     .innerJoin(memberships, eq(memberships.id, members.activeMembershipId))
                     .where(and(
-                        activeEnding(lte(memberships.endDate, dayjs(today).add(7, 'day').endOf('day').toDate())),
+                        activeEnding(lte(memberships.endDate, getNowIST(today).add(7, 'day').endOf('day').toDate())),
                         isNull(members.upcomingMembershipId),
                     )),
             ]);

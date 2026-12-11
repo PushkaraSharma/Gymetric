@@ -1,9 +1,11 @@
-# GymKarta daily jobs. Times are UTC.
+# GymKarta daily jobs. Times are UTC (IST = UTC+5:30).
 # Installed to /etc/cron.d/gymkarta-jobs by deploy/deploy.sh.
 SHELL=/bin/sh
 PATH=/usr/local/bin:/usr/bin:/bin
 
-# 00:00 IST: membership expiry, reminders, and promotions.
-30 18 * * * root /usr/local/bin/gymkarta-cron expiry >> /var/log/gymkarta-cron.log 2>&1
+# 00:30 IST: membership expiry and promotions.
+0 19 * * * root /usr/local/bin/gymkarta-cron expiry >> /var/log/gymkarta-cron.log 2>&1
+# 08:00 IST: member WhatsApp renewal reminders.
+30 2 * * * root /usr/local/bin/gymkarta-cron reminders >> /var/log/gymkarta-cron.log 2>&1
 # 08:00 IST: owner push summary.
 30 2 * * * root /usr/local/bin/gymkarta-cron push-summary >> /var/log/gymkarta-cron.log 2>&1

@@ -226,6 +226,17 @@ const ClientDetails = ({ route }: any) => {
         (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
         [],
     )
+    const renderBackground = useCallback(
+        ({ style }: any) => (
+            <View
+                style={[
+                    style,
+                    { backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+                ]}
+            />
+        ),
+        [colors.surface],
+    )
 
     const today = startOfDay(new Date())
     const planEnd = displayMembership?.endDate ? startOfDay(parseISO(displayMembership.endDate)) : null
@@ -640,8 +651,15 @@ const ClientDetails = ({ route }: any) => {
                 </View>
             </ScrollView>
 
-            <BottomSheetModal ref={sheetRef} enableDynamicSizing backdropComponent={renderBackdrop} handleIndicatorStyle={{ backgroundColor: colors.border }}>
-                <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>
+            <BottomSheetModal
+                ref={sheetRef}
+                enableDynamicSizing
+                backdropComponent={renderBackdrop}
+                backgroundComponent={renderBackground}
+                backgroundStyle={{ backgroundColor: colors.surface }}
+                handleIndicatorStyle={{ backgroundColor: colors.border }}
+            >
+                <BottomSheetView style={{ backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>
                     <Text weight="semiBold" size="md" style={{ marginBottom: spacing.xs }}>{sheet.title}</Text>
                     {sheet.items.map(({ key, label, Icon, danger, onPress }, index) => (
                         <Pressable
