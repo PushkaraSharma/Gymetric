@@ -43,6 +43,8 @@ as_app bash -lc "cd $SERVER && npm ci && npm run gcp-build"
 
 cp "$SERVER/deploy/gymkarta-api.service" /etc/systemd/system/gymkarta-api.service
 cp "${CADDY_SOURCE:-$SERVER/deploy/Caddyfile}" /etc/caddy/Caddyfile
+install -m 0755 -o root -g root "$SERVER/deploy/gymkarta-cron.sh" /usr/local/bin/gymkarta-cron
+install -m 0644 -o root -g root "$SERVER/deploy/gymkarta-jobs.cron" /etc/cron.d/gymkarta-jobs
 systemctl daemon-reload
 if systemctl is-active --quiet caddy; then
   systemctl reload caddy
