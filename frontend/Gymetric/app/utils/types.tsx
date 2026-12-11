@@ -50,6 +50,8 @@ export type BackendResponse<T> = {
     data?: T
     message?: string
     error?: string
+    // Set by membership and balance-collection endpoints: the payment the response created.
+    paymentId?: string
 }
 
-export type ApiResult = { kind: "ok"; data: any } | { kind: "error"; message: string; status?: number }
+export type ApiResult = { kind: "ok"; data: any; paymentId?: string } | { kind: "error"; message: string; status?: number }

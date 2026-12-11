@@ -160,6 +160,7 @@ const CreateClient = () => {
                 kind: 'new',
                 clientId: response.data._id,
                 clientName: response.data.name ?? form.primaryDetails.name,
+                paymentId: response.paymentId,
                 planName: selectedMembership?.[0]?.planName ?? '',
                 startDate: format(form.startDate, 'yyyy-MM-dd'),
                 total: form.amount || 0,

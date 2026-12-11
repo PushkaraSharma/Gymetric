@@ -53,6 +53,7 @@ const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => 
             // Ends on the same success screen as adding or renewing, with the balance left and a Share receipt button.
             navigation.navigate('Membership Success', {
                 kind: 'payment', clientId: client._id, clientName: client?.name ?? '', paid: num, method, remarks: remarks || undefined,
+                paymentId: response.paymentId,
             })
             setAmount('')
             setRemarks('')

@@ -34,6 +34,18 @@ export function PremiumSheet() {
     [],
   )
 
+  const renderBackground = useCallback(
+    ({ style }: any) => (
+      <View
+        style={[
+          style,
+          { backgroundColor: colors.surface, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+        ]}
+      />
+    ),
+    [colors.surface],
+  )
+
   const feature = request?.feature
   const copy = feature ? FEATURE_COPY[feature] : null
   const plan = feature ? FEATURE_PLAN[feature] : 'pro'
@@ -43,10 +55,12 @@ export function PremiumSheet() {
       ref={sheetRef}
       enableDynamicSizing
       backdropComponent={renderBackdrop}
+      backgroundComponent={renderBackground}
       onDismiss={hidePremium}
+      backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.border }}
     >
-      <BottomSheetView style={{ paddingHorizontal: spacing.lg, paddingBottom: bottom + spacing.md }}>
+      <BottomSheetView style={{ paddingHorizontal: spacing.lg, paddingBottom: bottom + spacing.md, backgroundColor: colors.surface }}>
         {copy ? (
           <>
             <View style={[$badge, { backgroundColor: colors.warningBackground }]}>

@@ -26,6 +26,7 @@ const whatsappColumns = (w: any): Partial<SettingsInsert> => ({
     whatsappSendOnRenewal: w.sendOnRenewal === undefined ? true : !!w.sendOnRenewal,
     whatsappSendOnExpiry: w.sendOnExpiry === undefined ? true : !!w.sendOnExpiry,
     whatsappSendOnReminder: w.sendOnReminder === undefined ? true : !!w.sendOnReminder,
+    whatsappSendReceipt: w.sendReceipt === undefined ? true : !!w.sendReceipt,
 });
 
 const receiptColumns = (r: any): Partial<SettingsInsert> => {

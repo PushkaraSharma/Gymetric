@@ -160,6 +160,7 @@ export const serializeSettings = (s: SettingsRow, opts: { includeSecrets?: boole
         sendOnRenewal: s.whatsappSendOnRenewal,
         sendOnExpiry: s.whatsappSendOnExpiry,
         sendOnReminder: s.whatsappSendOnReminder,
+        sendReceipt: s.whatsappSendReceipt,
     }),
     receipt: compact({
         logo: s.receiptLogo,

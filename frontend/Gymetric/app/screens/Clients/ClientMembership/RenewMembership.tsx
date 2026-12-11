@@ -152,6 +152,7 @@ const RenewMembership = ({ route }: any) => {
                 discount: form.discount || 0,
                 paid: form.amountReceived || 0,
                 method: form.method,
+                paymentId: response.paymentId,
             });
         }
     };

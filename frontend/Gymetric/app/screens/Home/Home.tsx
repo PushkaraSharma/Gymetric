@@ -1,4 +1,4 @@
-import { ScrollView, Pressable, RefreshControl, View, StyleSheet, Text } from 'react-native'
+import { AppState, ScrollView, Pressable, RefreshControl, View, StyleSheet, Text } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppTheme } from '@/theme/context'
@@ -20,6 +20,7 @@ import { ActionAlertCard } from '@/components/dashboard/ActionAlertCard'
 import { GetStartedCard } from '@/components/dashboard/GetStartedCard'
 import { ActivityFeed } from '@/components/dashboard/ActivityFeed'
 import { WhatsAppBanner } from '@/components/dashboard/WhatsAppBanner'
+import { PlanExpiryBanner } from '@/components/dashboard/PlanExpiryBanner'
 import { WhatsAppWidget } from '@/components/dashboard/WhatsAppWidget'
 import { setGymStats, setEnrichedUserProperties } from '@/services/analyticsService'
 import { OTA_VERSION } from '@/utils/Constants'
@@ -111,6 +112,7 @@ const Home = () => {
       api.dashboardAPI(),
       api.allMemberships(),
       canWhatsappReport ? api.getWhatsappSummary() : Promise.resolve(null),
+      api.gymInfo(), // the GymKarta plan is changed from the admin panel, outside the app
     ])
 
     if (dashboardRes.kind === 'ok') {
@@ -148,6 +150,13 @@ const Home = () => {
   const onRefresh = useCallback(() => { loadData(true) }, [loadData])
 
   useFocusEffect(useCallback(() => { loadData(false) }, [loadData]))
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') api.gymInfo()
+    })
+    return () => sub.remove()
+  }, [])
 
   const statItems: StatItem[] = useMemo(() => [
     {
@@ -230,6 +239,7 @@ const Home = () => {
             </View>
           ) : (
             <>
+              <PlanExpiryBanner />
               {bannerVisible && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
 
               {isOwner ? (

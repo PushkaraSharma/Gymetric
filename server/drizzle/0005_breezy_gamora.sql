@@ -1,0 +1,1 @@
+ALTER TABLE "branch_settings" ADD COLUMN "whatsapp_send_receipt" boolean DEFAULT true NOT NULL;

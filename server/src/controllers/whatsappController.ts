@@ -10,7 +10,7 @@ import { getISTMidnightToday, addUtcDays } from '../utils/timeUtils.js';
 import { shouldApplyWhatsAppStatus } from '../utils/whatsappStatus.js';
 
 const META_STATUSES = new Set(['sent', 'delivered', 'read', 'failed']);
-const WHATSAPP_TEMPLATES = ['onboarding', 'renewal', 'renewal_complete', 'expired'] as const;
+const WHATSAPP_TEMPLATES = ['onboarding', 'onboarding_with_receipt', 'renewal', 'renewal_complete', 'renewal_complete_with_receipt', 'expired'] as const;
 
 const emptyCounts = () => ({
     queued: 0,
@@ -237,7 +237,7 @@ const verifyMetaSignature = (rawBody: string, signatureHeader?: string) => {
 const statusCounts = (gymId: string, since: Date) => db
     .select({ status: messageLogs.status, count: count() })
     .from(messageLogs)
-    .where(and(eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out'), gte(messageLogs.sentAt, since)))
+    .where(and(eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out'), isNotNull(messageLogs.template), gte(messageLogs.sentAt, since)))
     .groupBy(messageLogs.status);
 
 export const getWhatsAppSummary = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -251,7 +251,7 @@ export const getWhatsAppSummary = async (request: FastifyRequest, reply: Fastify
             statusCounts(gymId, sevenDaysStart),
             db.select({ template: messageLogs.template, status: messageLogs.status, count: count() })
                 .from(messageLogs)
-                .where(and(eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out'), gte(messageLogs.sentAt, sevenDaysStart)))
+                .where(and(eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out'), isNotNull(messageLogs.template), gte(messageLogs.sentAt, sevenDaysStart)))
                 .groupBy(messageLogs.template, messageLogs.status),
         ]);
 
@@ -291,7 +291,7 @@ export const getWhatsAppLogs = async (request: FastifyRequest, reply: FastifyRep
         const pageNum = Math.max(parseInt(page, 10) || 1, 1);
         const limitNum = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
 
-        const filters: SQL[] = [eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out')];
+        const filters: SQL[] = [eq(messageLogs.branchId, gymId), eq(messageLogs.direction, 'out'), isNotNull(messageLogs.template)];
         if (status && status !== 'all' && (MESSAGE_LOG_STATUSES as readonly string[]).includes(status)) {
             filters.push(eq(messageLogs.status, status));
         }

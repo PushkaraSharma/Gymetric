@@ -1,8 +1,11 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
+import { randomUUID } from 'crypto';
 import { and, count, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-orm';
+import { receiptNoFor } from '../utils/receiptNo.js';
 import { db, type Executor } from '../db/client.js';
 import { activities, attendance, biometricDevices, deviceEnrollments, memberships, membershipMembers, membershipPauses, members, messageLogs, packages, payments } from '../db/schema.js';
 import { can } from '../services/access.js';
+import { generateReceiptPdf } from '../services/receiptPdf.js';
 import {
     addMembershipMember,
     findBranch,
@@ -131,11 +134,15 @@ const applyPayment = async (
     const balanceDue = totalAmount - amountReceived;
     const updated = await updateMember(exec, client.id, { balance: (client.balance || 0) + balanceDue });
 
+    let paymentId: string | null = null;
     if (amountReceived > 0) {
         const remarks = balanceDue > 0
             ? `Partial payment (₹${amountReceived} of ₹${totalAmount})`
             : 'Membership';
+        // Chosen here so the invoice number (derived from it) is known to the caller, not read back.
+        paymentId = randomUUID();
         await exec.insert(payments).values({
+            id: paymentId,
             branchId: client.branchId,
             memberId: client.id,
             membershipId,
@@ -147,7 +154,7 @@ const applyPayment = async (
             collectedByUserId,
         });
     }
-    return updated;
+    return { member: updated, paymentId };
 };
 
 const sendError = (request: FastifyRequest, reply: FastifyReply, error: any, label?: string) => {
@@ -307,7 +314,7 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
                 activeMembershipId: activeRef ?? null,
                 upcomingMembershipId: upcomingRef ?? null,
             });
-            const savedPrimary = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId);
 
             await addActivity(tx, {
                 gymId,
@@ -320,24 +327,55 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
                 date: new Date(),
             });
 
-            return { primaryClient: savedPrimary, plan, customStartDate, endDate, today };
+            return { primaryClient: savedPrimary, plan, customStartDate, endDate, today, paymentResult, paymentId };
         });
 
-        const { primaryClient, plan, customStartDate, endDate, today } = result;
+        const { primaryClient, plan, customStartDate, endDate, today, paymentResult, paymentId } = result;
         const settings = await findSettings(db, gymId);
         const staleCutoff = addUtcDays(today, -STALE_WHATSAPP_SKIP_DAYS);
         if (settings?.whatsappActive && settings.whatsappSendOnOnboarding !== false) {
+            const withReceipt = settings.whatsappSendReceipt !== false && paymentResult.received > 0;
+            const templateName = withReceipt ? "onboarding_with_receipt" : "onboarding";
             if (customStartDate < staleCutoff) {
-                await logSkippedWhatsApp(gymId, primaryClient.id, 'onboarding', 'Skipped: membership start date is older than 7 days');
+                await logSkippedWhatsApp(gymId, primaryClient.id, templateName, 'Skipped: membership start date is older than 7 days');
             } else {
                 const gymInfo = await findBranch(db, gymId);
                 const params = [primaryClient.name, gymInfo?.name || 'Gym', plan.planName, formatShortDate(customStartDate), formatShortDate(endDate)];
-                sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, "onboarding", params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id });
+                const send = async () => {
+                    const doc = withReceipt
+                        ? {
+                              buffer: await generateReceiptPdf({
+                                  invoiceNo: paymentId ? receiptNoFor(paymentId) : undefined,
+                                  gymName: gymInfo?.name || 'Gym',
+                                  gymAddress: gymInfo?.address,
+                                  gymPhone: gymInfo?.contactNumber,
+                                  gymGstin: gymInfo?.gstin,
+                                  showGymAddress: settings.receiptShowGymAddress,
+                                  logoUrl: settings.receiptLogo || gymInfo?.logo,
+                                  signatureUrl: settings.receiptSignature,
+                                  footerNote: settings.receiptFooterNote,
+                                  memberName: primaryClient.name,
+                                  memberPhone: primaryClient.phoneNumber,
+                                  planName: plan.planName,
+                                  startDate: formatShortDate(customStartDate),
+                                  endDate: formatShortDate(endDate),
+                                  amountPaid: paymentResult.received,
+                                  totalAmount: plan.price,
+                                  balanceDue: primaryClient.balance,
+                                  paymentMethod: (request.body as any)?.paymentMethod,
+                                  receiptType: 'Onboarding',
+                              }),
+                              filename: `Receipt-${primaryClient.name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
+                          }
+                        : undefined;
+                    await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id }, doc);
+                };
+                send().catch((e) => console.error('Onboarding WhatsApp error:', e?.message ?? e));
             }
         }
 
         invalidateClientCaches(gymId);
-        return reply.status(201).send({ success: true, data: await memberDoc(db, primaryClient) });
+        return reply.status(201).send({ success: true, data: await memberDoc(db, primaryClient), paymentId });
     } catch (error: any) {
         return sendError(request, reply, error, 'Onboarding Error');
     }
@@ -443,7 +481,7 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
                 withRefs = await updateMember(tx, primaryClient.id, { upcomingMembershipId: renewedMembership.id });
             }
 
-            const savedPrimary = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId);
 
             await addActivity(tx, {
                 gymId,
@@ -458,20 +496,54 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
                 date: new Date(),
             });
 
-            return { primaryClient: savedPrimary, plan, newStartDate, newEndDate, membershipId: renewedMembership.id };
+            return { primaryClient: savedPrimary, plan, newStartDate, newEndDate, membershipId: renewedMembership.id, paymentResult, paymentId };
         });
 
-        const { primaryClient, plan, newStartDate, newEndDate, membershipId } = result;
+        const { primaryClient, plan, newStartDate, newEndDate, membershipId, paymentResult, paymentId } = result;
         await syncMembershipDoor(membershipId);
         const settings = await findSettings(db, gymId);
         if (settings?.whatsappActive && settings.whatsappSendOnRenewal !== false) {
             const gymInfo = await findBranch(db, gymId);
-            const params = [primaryClient.name, plan.planName, formatShortDate(newStartDate), formatShortDate(newEndDate)];
-            sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, "renewal_complete", params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id });
+            const withReceipt = settings.whatsappSendReceipt !== false && paymentResult.received > 0;
+            const templateName = withReceipt ? "renewal_complete_with_receipt" : "renewal_complete";
+            // The receipt template has the gym name in its body ({{2}}); the plain template keeps it in the header.
+            const params = withReceipt
+                ? [primaryClient.name, gymInfo?.name || 'Gym', plan.planName, formatShortDate(newStartDate), formatShortDate(newEndDate)]
+                : [primaryClient.name, plan.planName, formatShortDate(newStartDate), formatShortDate(newEndDate)];
+            const send = async () => {
+                const doc = withReceipt
+                    ? {
+                          buffer: await generateReceiptPdf({
+                              invoiceNo: paymentId ? receiptNoFor(paymentId) : undefined,
+                              gymName: gymInfo?.name || 'Gym',
+                              gymAddress: gymInfo?.address,
+                              gymPhone: gymInfo?.contactNumber,
+                              gymGstin: gymInfo?.gstin,
+                              showGymAddress: settings.receiptShowGymAddress,
+                              logoUrl: settings.receiptLogo || gymInfo?.logo,
+                              signatureUrl: settings.receiptSignature,
+                              footerNote: settings.receiptFooterNote,
+                              memberName: primaryClient.name,
+                              memberPhone: primaryClient.phoneNumber,
+                              planName: plan.planName,
+                              startDate: formatShortDate(newStartDate),
+                              endDate: formatShortDate(newEndDate),
+                              amountPaid: paymentResult.received,
+                              totalAmount: plan.price,
+                              balanceDue: primaryClient.balance,
+                              paymentMethod: (request.body as any)?.paymentMethod,
+                              receiptType: 'Renewal',
+                          }),
+                          filename: `Receipt-${primaryClient.name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
+                      }
+                    : undefined;
+                await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id }, doc);
+            };
+            send().catch((e) => console.error('Renewal WhatsApp error:', e?.message ?? e));
         }
 
         invalidateClientCaches(gymId);
-        return reply.send({ success: true, data: await memberDoc(db, primaryClient) });
+        return reply.send({ success: true, data: await memberDoc(db, primaryClient), paymentId });
     } catch (error: any) {
         return sendError(request, reply, error, 'Renewal Error');
     }
@@ -483,7 +555,7 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
         const userId = (request.user as any).userId as string;
         const { clientId, amount, method, date, remarks } = request.body as any;
 
-        const client = await db.transaction(async (tx) => {
+        const { saved: client, paymentId } = await db.transaction(async (tx) => {
             if (!amount || amount <= 0) throw new HttpError(400, { success: false, error: 'Amount must be greater than 0.' });
 
             const found = await findMember(tx, clientId, gymId);
@@ -494,7 +566,9 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
             }
 
             const paymentDate = date ? new Date(date) : new Date();
+            const paymentId = randomUUID();
             await tx.insert(payments).values({
+                id: paymentId,
                 branchId: gymId,
                 memberId: found.id,
                 amount,
@@ -516,12 +590,12 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
                 memberId: found.id,
                 date: paymentDate,
             });
-            return saved;
+            return { saved, paymentId };
         });
 
         invalidateClientCaches(gymId);
         await syncMemberDoor(client.id);
-        return reply.send({ success: true, data: await memberDoc(db, client) });
+        return reply.send({ success: true, data: await memberDoc(db, client), paymentId });
     } catch (error: any) {
         return sendError(request, reply, error);
     }

@@ -15,11 +15,12 @@ import { useWhatsAppOn } from '@/utils/permissions'
 import { ShareReceiptButton } from '@/components/ShareReceiptButton'
 import { ReceiptInput } from '@/utils/useReceipt'
 import { rupees } from '@/utils/money'
+import { receiptNoFor } from '@/utils/receiptNo'
 
 export type MembershipSuccessParams =
-  | { kind: 'new' | 'renew'; clientId: string; clientName: string; planName: string; startDate: string; total: number; discount: number; paid: number; method: string }
+  | { kind: 'new' | 'renew'; clientId: string; clientName: string; planName: string; startDate: string; total: number; discount: number; paid: number; method: string; paymentId?: string }
   // A due collected from an existing client: no plan sold, just the payment and what is left.
-  | { kind: 'payment'; clientId: string; clientName: string; paid: number; method: string; remarks?: string }
+  | { kind: 'payment'; clientId: string; clientName: string; paid: number; method: string; remarks?: string; paymentId?: string }
 
 
 // Shown after adding a client, renewing or collecting a due: what was sold or paid, what is still due, and a button
@@ -32,6 +33,15 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
   const gym = useAppSelector(selectGymInfo)
   const whatsappOn = useWhatsAppOn()
   const [client, setClient] = useState<any>(null)
+
+  // The gym's WhatsApp switch can change outside this app (admin panel, another phone), so reload it when this screen opens.
+  useEffect(() => {
+    api.gymInfo()
+  }, [])
+
+  // Same rule the server uses before it sends: WhatsApp connected and switched on, and this message type turned on.
+  const sendFlag = sale?.kind === 'new' ? (gym as any)?.whatsappSend?.onboarding : (gym as any)?.whatsappSend?.renewal
+  const whatsappSends = !!sale && whatsappOn && sendFlag !== false
 
   // The saved membership gives the real end date and the balance after this payment.
   useEffect(() => {
@@ -46,7 +56,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
     ? sold.find((m: any) => isSameDay(new Date(m.startDate), new Date(sale.startDate))) ?? (sale.kind === 'renew' ? sold[0] : client?.activeMembership)
     : client?.activeMembership
   const balance = client?.balance ?? (sale ? Math.max(0, sale.total - sale.paid) : 0)
-  const showReceipt = params.paid > 0 && (!sale || !whatsappOn)
+  const showReceipt = params.paid > 0 && !whatsappSends
   // Memoised so the hidden receipt page is drawn once, not on every render.
   const receipt = useMemo<ReceiptInput>(
     () => ({
@@ -63,8 +73,10 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
       membership: sale
         ? { planName: sale.planName, startDate: membership?.startDate ?? sale.startDate, endDate: membership?.endDate }
         : membership ? { planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate } : null,
+      // Same number the WhatsApp receipt carries for this payment.
+      receiptNo: params.paymentId ? receiptNoFor(params.paymentId) : undefined,
     }),
-    [gym, client],
+    [gym, client, params],
   )
 
   const done = () => navigation.goBack()
@@ -105,7 +117,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
           ))}
         </View>
 
-        {whatsappOn && sale ? (
+        {whatsappSends ? (
           <View style={[themed($note), { backgroundColor: colors.successBackground }]}>
             <MessageCircle size={18} color={colors.success} />
             <Text size="sm" style={{ color: colors.success, flex: 1 }} text={`${params.kind === 'new' ? 'Welcome' : 'Renewal'} message goes to ${params.clientName.split(' ')[0]} on WhatsApp automatically.`} />

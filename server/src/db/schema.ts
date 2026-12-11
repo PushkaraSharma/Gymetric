@@ -104,6 +104,7 @@ export const branchSettings = pgTable("branch_settings", {
     whatsappSendOnRenewal: boolean("whatsapp_send_on_renewal").notNull().default(true),
     whatsappSendOnExpiry: boolean("whatsapp_send_on_expiry").notNull().default(true),
     whatsappSendOnReminder: boolean("whatsapp_send_on_reminder").notNull().default(true),
+    whatsappSendReceipt: boolean("whatsapp_send_receipt").notNull().default(true),
     receiptLogo: text("receipt_logo"),
     receiptSignature: text("receipt_signature"),
     receiptFooterNote: text("receipt_footer_note").notNull().default("Thank you for training with us!"),

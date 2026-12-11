@@ -16,20 +16,25 @@ export type ReceiptInput = {
   payment: { amount?: number; method?: string; date?: Date | string; remarks?: string } | null
   membership?: { planName?: string; startDate?: Date | string; endDate?: Date | string } | null
   receiptConfig?: any
+  // Invoice number from the payment (receiptNoFor). Without one, a temporary number is used.
+  receiptNo?: string
 }
 
 const day = (value?: Date | string) => (value ? format(new Date(value), 'dd MMM yyyy') : undefined)
 
 // Builds a payment receipt and shares it as an image or PDF. `captureView` must be rendered (it is off-screen):
 // the image is a snapshot of it. `active` loads the gym's receipt settings (logo, signature, footer).
-export function useReceipt({ gym, client, payment, membership, receiptConfig }: ReceiptInput, active = true) {
+export function useReceipt({ gym, client, payment, membership, receiptConfig, receiptNo: invoiceNo }: ReceiptInput, active = true) {
   const viewShotRef = useRef<any>(null)
   const [webViewReady, setWebViewReady] = useState(false)
   const [configLoaded, setConfigLoaded] = useState(false)
   const [serverConfig, setServerConfig] = useState<any>(null)
   const [sharing, setSharing] = useState<'image' | 'pdf' | null>(null)
   // One number per receipt, so the image, the PDF and the file names agree.
-  const receiptNo = useMemo(() => `GK-${Date.now().toString().slice(-8)}`, [client?._id, payment?.amount, payment?.date])
+  const receiptNo = useMemo(
+    () => invoiceNo ?? `GK-${Date.now().toString().slice(-8)}`,
+    [invoiceNo, client?._id, payment?.amount, payment?.date],
+  )
 
   useEffect(() => {
     if (!active) {
@@ -52,7 +57,7 @@ export function useReceipt({ gym, client, payment, membership, receiptConfig }: 
   const html = useMemo(() => {
     const balance = client?.balance || 0
     return generatePaymentReceiptHTML({
-      gym: { name: gym?.name || 'Gym', address: gym?.address, logo: config?.logo || gym?.logo },
+      gym: { name: gym?.name || 'Gym', address: gym?.address, phone: gym?.contactNumber, gstin: gym?.gstin, logo: config?.logo || gym?.logo },
       client: { name: client?.name, phoneNumber: client?.phoneNumber },
       payment: { amount: payment?.amount ?? 0, method: payment?.method ?? '', date: day(payment?.date ?? new Date())!, remarks: payment?.remarks },
       membership: membership?.planName ? { planName: membership.planName, startDate: day(membership.startDate), endDate: day(membership.endDate) } : undefined,

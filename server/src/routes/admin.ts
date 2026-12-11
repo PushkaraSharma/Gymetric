@@ -14,6 +14,7 @@ import {
 } from "../db/schema.js";
 import { validId } from "../db/queries.js";
 import { gymPlanOf, invalidatePlan } from "../services/plan.js";
+import { invalidateAccess } from "../services/access.js";
 import { isPlan, PLANS } from "../utils/plans.js";
 
 const BILLABLE_STATUSES = ["sent", "delivered", "read"] as const;
@@ -173,6 +174,7 @@ export async function adminRoutes(app: FastifyInstance) {
                         sendOnRenewal: s?.whatsappSendOnRenewal ?? true,
                         sendOnExpiry: s?.whatsappSendOnExpiry ?? true,
                         sendOnReminder: s?.whatsappSendOnReminder ?? true,
+                        sendReceipt: s?.whatsappSendReceipt ?? true,
                     },
                     usage: {
                         currentMonth: currentMonthIst,
@@ -226,6 +228,7 @@ export async function adminRoutes(app: FastifyInstance) {
             if (!updated) return reply.status(404).send({ error: "Gym not found" });
 
             invalidatePlan(id);
+            invalidateAccess();
             const effective = gymPlanOf(updated);
             return {
                 id: updated.id,
@@ -296,6 +299,10 @@ export async function adminRoutes(app: FastifyInstance) {
                     body.sendOnReminder !== undefined
                         ? Boolean(body.sendOnReminder)
                         : existing?.whatsappSendOnReminder ?? true,
+                whatsappSendReceipt:
+                    body.sendReceipt !== undefined
+                        ? Boolean(body.sendReceipt)
+                        : existing?.whatsappSendReceipt ?? true,
                 updatedAt: new Date(),
             };
 
@@ -318,6 +325,7 @@ export async function adminRoutes(app: FastifyInstance) {
                     sendOnRenewal: saved.whatsappSendOnRenewal,
                     sendOnExpiry: saved.whatsappSendOnExpiry,
                     sendOnReminder: saved.whatsappSendOnReminder,
+                    sendReceipt: saved.whatsappSendReceipt,
                 },
             };
         });
@@ -390,6 +398,7 @@ export async function adminRoutes(app: FastifyInstance) {
             if (!deleted) return reply.status(404).send({ error: "Gym not found" });
 
             invalidatePlan(id);
+            invalidateAccess();
             return { deleted: true, id: deleted.id, name: deleted.name };
         });
     }, { prefix: "/api/admin" });
@@ -539,12 +548,13 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch("/api/admin" + path, {
-    ...opts,
-    headers: { "Content-Type": "application/json", "x-admin-secret": secret(), ...(opts.headers || {}) },
-  });
+  const headers = { "x-admin-secret": secret(), ...(opts.headers || {}) };
+  if (opts.body !== undefined && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch("/api/admin" + path, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
+  if (!res.ok) throw new Error(data.error || data.message || "Request failed (" + res.status + ")");
   return data;
 }
 
@@ -673,6 +683,7 @@ function setTab(tab) {
       <label class="check"><input id="wRen" type="checkbox" \${w.sendOnRenewal?"checked":""} /> Send on Renewal</label>
       <label class="check"><input id="wExp" type="checkbox" \${w.sendOnExpiry?"checked":""} /> Send on Expiry</label>
       <label class="check"><input id="wRem" type="checkbox" \${w.sendOnReminder?"checked":""} /> Send Reminder</label>
+      <label class="check"><input id="wRec" type="checkbox" \${w.sendReceipt?"checked":""} /> Share WhatsApp Receipt (PDF)</label>
       <button class="primary" onclick="saveWa()">Save Meta / WhatsApp</button>
     \`;
   } else if (tab === "usage") {
@@ -739,6 +750,7 @@ async function saveWa() {
       sendOnRenewal: $("wRen").checked,
       sendOnExpiry: $("wExp").checked,
       sendOnReminder: $("wRem").checked,
+      sendReceipt: $("wRec").checked,
     };
     const res = await api("/gyms/" + currentGym.id + "/whatsapp", { method: "PATCH", body: JSON.stringify(body) });
     currentGym.whatsapp = res.whatsapp;

@@ -82,7 +82,8 @@ export class Api {
       if (response.status === 401) remove('authToken');
       return { kind: 'error', message, status: response.status };
     }
-    return { kind: 'ok', data: response?.data?.data as T };
+    // paymentId: set by membership and balance-collection endpoints, so the success screen can show the same invoice number as WhatsApp.
+    return { kind: 'ok', data: response?.data?.data as T, paymentId: response?.data?.paymentId };
   };
 
   verifyOtp = async (firebaseIdToken: string) => {

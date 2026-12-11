@@ -7,20 +7,44 @@ import { hasFeature } from './plan.js';
 
 const IMAGE_HEADER_TEMPLATES = new Set(['onboarding']);
 const TEXT_HEADER_TEMPLATES = new Set(['renewal', 'renewal_complete', 'expired']);
+const DOCUMENT_HEADER_TEMPLATES = new Set(['onboarding_with_receipt', 'renewal_complete_with_receipt']);
 
 type LogContext = { gymId: string; clientId?: string; sentByUserId?: string };
+type DocumentHeader = { buffer: Buffer; filename: string };
 
 // Readable text of a template send, stored as the log body so chats show a sentence instead of raw values.
 // Mirrors the approved templates' meaning; the exact wording lives in each gym's Meta account.
 export const templateText = (templateName: string, params: (string | number | null | undefined)[]) => {
     const [a, b, c, d, e] = params.map((p) => String(p ?? ''));
     switch (templateName) {
-        case 'onboarding': return `Welcome to ${b}, ${a}! Your ${c} membership runs ${d} – ${e}.`;
+        case 'onboarding':
+        case 'onboarding_with_receipt':
+            return `Welcome to ${b}, ${a}! Your ${c} membership runs ${d} – ${e}.`;
         case 'renewal': return `Hi ${a}, your ${b} membership ends in ${c} day${c === '1' ? '' : 's'} (${d}).`;
-        case 'renewal_complete': return `Hi ${a}, your ${b} membership is renewed: ${c} – ${d}.`;
+        case 'renewal_complete':
+            return `Hi ${a}, your ${b} membership is renewed: ${c} – ${d}.`;
+        case 'renewal_complete_with_receipt':
+            return `Your membership has been renewed at ${b}. Plan: ${c}. Valid ${d} – ${e}.`;
         case 'expired': return `Hi ${a}, your ${b} membership expired on ${c}.`;
         default: return params.join(', ');
     }
+};
+
+const uploadWhatsAppMedia = async (doc: DocumentHeader, whatsapp: any): Promise<string> => {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', 'application/pdf');
+    form.append('file', new Blob([new Uint8Array(doc.buffer)], { type: 'application/pdf' }), doc.filename);
+    const res = await fetch(`https://graph.facebook.com/v22.0/${whatsapp?.phoneNumberId}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${whatsapp?.accessToken}` },
+        body: form,
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.id) {
+        throw new Error(json?.error?.message || `Media upload failed (${res.status})`);
+    }
+    return String(json.id);
 };
 
 const insertLog = (values: Omit<typeof messageLogs.$inferInsert, 'branchId' | 'memberId'> & { gymId: string; clientId?: string }) => {
@@ -55,7 +79,8 @@ export const sendWhatsAppTemplate = async (
     bodyParams: any[] = [],
     whatsapp: any,
     headerText: string = "",
-    logContext?: LogContext
+    logContext?: LogContext,
+    document?: DocumentHeader
 ) => {
     const summary = `${templateName}: ${bodyParams.join(', ')}`;
     const body = templateText(templateName, bodyParams);
@@ -73,7 +98,15 @@ export const sendWhatsAppTemplate = async (
     try {
         const url = `https://graph.facebook.com/v22.0/${whatsapp?.phoneNumberId}/messages`;
         const components = [];
-        if (IMAGE_HEADER_TEMPLATES.has(templateName) && whatsapp?.headerImageUrl) {
+        if (DOCUMENT_HEADER_TEMPLATES.has(templateName) && document) {
+            const mediaId = await uploadWhatsAppMedia(document, whatsapp);
+            components.push({
+                type: "header",
+                parameters: [
+                    { type: "document", document: { id: mediaId, filename: document.filename } },
+                ],
+            });
+        } else if (IMAGE_HEADER_TEMPLATES.has(templateName) && whatsapp?.headerImageUrl) {
             components.push({
                 type: "header",
                 parameters: [
