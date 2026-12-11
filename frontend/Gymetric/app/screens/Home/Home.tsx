@@ -2,7 +2,7 @@ import { ScrollView, Pressable, RefreshControl, View, StyleSheet, Text } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppTheme } from '@/theme/context'
-import { Plus, Users, Activity as ActivityIconLucide, Clock, UserPlus, UserX, Wallet, IndianRupee } from 'lucide-react-native'
+import { Users, Activity as ActivityIconLucide, Clock, UserPlus, UserX, Wallet, IndianRupee, RefreshCw } from 'lucide-react-native'
 import { useAppDispatch, useAppSelector } from '@/redux/Hooks'
 import { selectDashboardSummary, selectGymInfo, setDashboardSummary } from '@/redux/state/GymStates'
 import { api } from '@/services/Api'
@@ -26,6 +26,9 @@ import { OTA_VERSION } from '@/utils/Constants'
 import Constants from 'expo-constants'
 import { WhatsNewModal } from '@/components/WhatsNewModal'
 import { load, save } from '@/utils/LocalStorage'
+import { useFeature, usePermissions, useViewer, useWhatsAppOn } from '@/utils/permissions'
+import { QuickActionFab, type QuickAction } from '@/components/dashboard/QuickActionFab'
+import { UpsellCard } from '@/components/premium/UpsellCard'
 
 let hasShownBannerSession = false
 
@@ -57,6 +60,8 @@ export interface DashboardSummary {
   }[]
   totalPlanSalesLast6Months?: number
   totalPlanRevenueLast6Months?: number
+  // The viewer's own collections; sent to everyone, shown to those without revenue access.
+  myCollections?: { today: number; todayCount: number; thisMonth: number }
 }
 
 const Home = () => {
@@ -68,7 +73,15 @@ const Home = () => {
   const cachedSummary = useAppSelector(selectDashboardSummary) as DashboardSummary | null
   const [summary, setSummary] = useState<DashboardSummary | null>(cachedSummary)
   const [showBanner, setShowBanner] = useState(false)
-  const [hasWhatsapp, setHasWhatsapp] = useState(false)
+  const planHasWhatsapp = useFeature('whatsapp')
+  const hasWhatsapp = useWhatsAppOn()
+  const viewer = useViewer()
+  const can = usePermissions()
+  const isOwner = viewer.roleKey === 'owner'
+  const canRevenue = can('dashboard.revenue')
+  const canClients = can('clients.view')
+  // The WhatsApp report lists clients' numbers; it is for the people the WhatsApp tab shows it to.
+  const canWhatsappReport = hasWhatsapp && (can('whatsapp.chat') || can('whatsapp.settings'))
   const [whatsappSummary, setWhatsappSummary] = useState<any>(null)
   const [hasMembershipPlans, setHasMembershipPlans] = useState(false)
   const [isLoading, setIsLoading] = useState(!cachedSummary)
@@ -94,11 +107,10 @@ const Home = () => {
     if (isRefresh) setRefreshing(true)
     else if (!summaryRef.current) setIsLoading(true)
 
-    const [dashboardRes, settingsRes, membershipsRes, waSummaryRes] = await Promise.all([
+    const [dashboardRes, membershipsRes, waSummaryRes] = await Promise.all([
       api.dashboardAPI(),
-      !hasShownBannerSession || isRefresh ? api.getSettings() : Promise.resolve(null),
       api.allMemberships(),
-      api.getWhatsappSummary(),
+      canWhatsappReport ? api.getWhatsappSummary() : Promise.resolve(null),
     ])
 
     if (dashboardRes.kind === 'ok') {
@@ -107,7 +119,7 @@ const Home = () => {
       setGymStats({
         totalClients: dashboardRes.data?.totalClients ?? 0,
         activeMembers: dashboardRes.data?.activeMembers?.value ?? 0,
-        hasWhatsapp: settingsRes?.kind === 'ok' ? !!settingsRes.data?.hasWhatsappConfigured : hasWhatsapp,
+        hasWhatsapp,
       })
     }
 
@@ -115,16 +127,11 @@ const Home = () => {
       setHasMembershipPlans((membershipsRes.data as any[])?.length > 0)
     }
 
-    if (settingsRes?.kind === 'ok') {
-      const whatsappConfigured = !!settingsRes.data?.hasWhatsappConfigured
-      setHasWhatsapp(whatsappConfigured)
-      if (!hasShownBannerSession && !whatsappConfigured) {
-        setShowBanner(true)
-      }
-      hasShownBannerSession = true
-    }
+    // Once a session, owners without WhatsApp see one card: the Pro pitch on Free, or "connect your number" on a plan that has it.
+    if (!hasShownBannerSession && !hasWhatsapp && isOwner) setShowBanner(true)
+    hasShownBannerSession = true
 
-    if (waSummaryRes.kind === 'ok') {
+    if (waSummaryRes?.kind === 'ok') {
       setWhatsappSummary(waSummaryRes.data)
     }
 
@@ -136,7 +143,7 @@ const Home = () => {
 
     if (isRefresh) setRefreshing(false)
     else setIsLoading(false)
-  }, [dispatch, gymInfo?._id, hasWhatsapp, isDark])
+  }, [dispatch, gymInfo?._id, hasWhatsapp, canWhatsappReport, isDark, isOwner])
 
   const onRefresh = useCallback(() => { loadData(true) }, [loadData])
 
@@ -181,6 +188,16 @@ const Home = () => {
 
   const handleStatPress = (filter: string) => navigateToMembers(filter)
 
+  // A gym with no clients yet sees the setup checklist instead of a dashboard full of zeros.
+  const newGym = isOwner && !!summary && (summary.totalClients ?? 0) === 0
+  // Plan and gym info can arrive after fetchData decided to show the banner, so connection is re-checked here.
+  const bannerVisible = showBanner && !hasWhatsapp && !newGym
+
+  const quickActions: QuickAction[] = [
+    ...(can('clients.create') ? [{ key: 'add', label: 'Add client', icon: UserPlus, onPress: () => navigate('Add Client') }] : []),
+    ...(can('clients.renew') ? [{ key: 'renew', label: 'Renew', icon: RefreshCw, onPress: () => navigate('Search Client', { intent: 'renew' }) }] : []),
+  ]
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
@@ -190,9 +207,11 @@ const Home = () => {
         showsVerticalScrollIndicator={false}
       >
         <DashboardHeader
-          ownerName={gymInfo?.ownerName || 'Admin'}
-          onAvatarPress={() => navigate('Account')}
+          name={viewer.name || gymInfo?.ownerName || 'Admin'}
+          photo={viewer.photo}
+          onAvatarPress={() => navigate('My Profile')}
           onNotificationsPress={() => setShowWhatsNew(true)}
+          greeting={newGym ? 'WELCOME' : undefined}
         />
 
         <View style={{ paddingHorizontal: theme.spacing.md }}>
@@ -211,60 +230,88 @@ const Home = () => {
             </View>
           ) : (
             <>
-              {showBanner && <WhatsAppBanner onDismiss={() => setShowBanner(false)} />}
+              {bannerVisible && <WhatsAppBanner mode={planHasWhatsapp ? 'connect' : 'upgrade'} onDismiss={() => setShowBanner(false)} />}
 
-              <GetStartedCard
-                totalClients={summary?.totalClients ?? 0}
-                hasMembershipPlans={hasMembershipPlans}
-              />
-
-              <View style={{ marginBottom: theme.spacing.md }}>
-                <RevenueCard
-                  value={summary?.revenueThisMonth?.value ?? 0}
-                  trend={summary?.revenueThisMonth?.trend ?? null}
-                  retentionRate={summary?.retentionRate}
-                  avgRevenuePerMember={summary?.avgRevenuePerMember}
-                  todayCollection={summary?.todayCollection}
-                  onPress={() => navigate('Revenue')}
+              {isOwner ? (
+                <GetStartedCard
+                  gymId={gymInfo?._id}
+                  totalClients={summary?.totalClients ?? 0}
+                  hasMembershipPlans={hasMembershipPlans}
+                  hasLogo={!!gymInfo?.logo}
                 />
+              ) : null}
+
+              {newGym ? null : (<>
+              <View style={{ marginBottom: theme.spacing.md }}>
+                {canRevenue ? (
+                  <RevenueCard
+                    value={summary?.revenueThisMonth?.value ?? 0}
+                    trend={summary?.revenueThisMonth?.trend ?? null}
+                    retentionRate={summary?.retentionRate}
+                    avgRevenuePerMember={summary?.avgRevenuePerMember}
+                    todayCollection={summary?.todayCollection}
+                    onPress={() => navigate('Revenue')}
+                  />
+                ) : (
+                  <RevenueCard
+                    label="MY COLLECTIONS TODAY"
+                    value={summary?.myCollections?.today ?? 0}
+                    trend={null}
+                    footerLabel={null}
+                    stats={[
+                      { label: 'Payments today', value: String(summary?.myCollections?.todayCount ?? 0) },
+                      { label: 'This month', value: `₹${(summary?.myCollections?.thisMonth ?? 0).toLocaleString('en-IN')}` },
+                    ]}
+                  />
+                )}
               </View>
 
-              {(summary?.expiringIn7Days ?? 0) > 0 && (
+              {canClients && (summary?.expiringIn7Days ?? 0) > 0 && (
                 <ActionAlertCard
                   label="EXPIRING SOON"
                   title={String(summary?.expiringIn7Days)}
-                  description={`member${summary?.expiringIn7Days === 1 ? '' : 's'} expiring in the next 7 days`}
-                  primaryAction="View Members"
-                  secondaryAction={hasWhatsapp ? 'Reminders' : undefined}
+                  description={`client${summary?.expiringIn7Days === 1 ? "" : "s"} expiring in the next 7 days`}
+                  primaryAction="View Clients"
+                  secondaryAction={canWhatsappReport ? 'Reminders' : undefined}
                   onPrimaryPress={() => navigateToMembers('Expiring Soon')}
-                  onSecondaryPress={hasWhatsapp ? () => navigate('WhatsApp Messages') : undefined}
+                  onSecondaryPress={canWhatsappReport ? () => navigate('WhatsApp Messages') : undefined}
                   variant="warning"
                 />
               )}
 
-              {(summary?.recentlyExpiredMembers ?? 0) > 0 && (
+              {/* One sales message at a time: the WhatsApp banner wins while it shows. */}
+              {(summary?.expiringIn7Days ?? 0) > 0 && !bannerVisible ? (
+                <UpsellCard
+                  place="home_expiring"
+                  feature="whatsapp"
+                  title={`${summary?.expiringIn7Days} membership${summary?.expiringIn7Days === 1 ? '' : 's'} end this week`}
+                  body="With Pro, each client gets a WhatsApp reminder before it ends, without anyone typing it."
+                />
+              ) : null}
+
+              {canClients && (summary?.recentlyExpiredMembers ?? 0) > 0 && (
                 <ActionAlertCard
                   label="RECENTLY EXPIRED"
                   title={String(summary?.recentlyExpiredMembers)}
                   description="expired in the last 14 days — still worth a call."
-                  primaryAction="View Members"
+                  primaryAction="View Clients"
                   onPrimaryPress={() => navigateToMembers('Recently Expired')}
                   variant="danger"
                 />
               )}
 
-              {(summary?.totalOutstanding ?? 0) > 0 && (
+              {canClients && can('clients.collect') && (summary?.totalOutstanding ?? 0) > 0 && (
                 <ActionAlertCard
                   label="OUTSTANDING"
-                  title={`₹${summary?.totalOutstanding}`}
-                  description={`from ${summary?.clientsWithBalance} client(s) with pending dues`}
+                  title={`₹${Number(summary?.totalOutstanding ?? 0).toLocaleString('en-IN')}`}
+                  description={`from ${summary?.clientsWithBalance ?? 0} client${summary?.clientsWithBalance === 1 ? '' : 's'} with pending dues`}
                   primaryAction="View Balances"
                   onPrimaryPress={() => navigateToMembers('Has Balance')}
                   variant="warning"
                 />
               )}
 
-              {(summary?.expiringToday ?? 0) > 0 && (
+              {canClients && (summary?.expiringToday ?? 0) > 0 && (
                 <ActionAlertCard
                   label="EXPIRING TODAY"
                   title={String(summary?.expiringToday)}
@@ -275,17 +322,21 @@ const Home = () => {
                 />
               )}
 
-              <StatGrid stats={statItems} onStatPress={handleStatPress} />
+              {canClients ? <StatGrid stats={statItems} onStatPress={handleStatPress} /> : null}
 
-              <TopSellingPlanCard
-                plans={summary?.topSellingPlansLast6Months ?? []}
-                totalSales={summary?.totalPlanSalesLast6Months ?? 0}
-                totalRevenue={summary?.totalPlanRevenueLast6Months ?? 0}
-              />
+              {canRevenue ? (
+                <>
+                  <TopSellingPlanCard
+                    plans={summary?.topSellingPlansLast6Months ?? []}
+                    totalSales={summary?.totalPlanSalesLast6Months ?? 0}
+                    totalRevenue={summary?.totalPlanRevenueLast6Months ?? 0}
+                  />
+                  <RevenueTrendChart trends={summary?.revenueTrend ?? []} />
+                </>
+              ) : null}
+              </>)}
 
-              <RevenueTrendChart trends={summary?.revenueTrend ?? []} />
-
-              {hasWhatsapp && (
+              {canWhatsappReport && (
                 <WhatsAppWidget
                   today={whatsappSummary?.today}
                   last7Days={whatsappSummary?.last7Days}
@@ -293,22 +344,22 @@ const Home = () => {
                 />
               )}
 
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recent Activity</Text>
-                <Pressable onPress={() => navigate('Activity')}>
-                  <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
-                </Pressable>
-              </View>
+              {canClients && (<>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Recent Activity</Text>
+                  <Pressable onPress={() => navigate('Activity')}>
+                    <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
+                  </Pressable>
+                </View>
 
-              <ActivityFeed activities={summary?.activities ?? []} />
+                <ActivityFeed activities={summary?.activities ?? []} />
+              </>)}
             </>
           )}
         </View>
       </ScrollView>
 
-      <Pressable style={styles.fab} onPress={() => navigate('Add Client')}>
-        <Plus size={28} color={theme.colors.background} />
-      </Pressable>
+      <QuickActionFab actions={quickActions} />
       <WhatsNewModal visible={showWhatsNew} onClose={handleWhatsNewClose} />
     </SafeAreaView>
   )
@@ -332,21 +383,5 @@ const getStyles = (theme: any) => StyleSheet.create({
     fontWeight: theme.typography.bold,
     fontSize: 20,
     color: theme.colors.text,
-  },
-  fab: {
-    position: 'absolute',
-    bottom: 24,
-    right: 24,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: theme.colors.primary,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
   },
 })

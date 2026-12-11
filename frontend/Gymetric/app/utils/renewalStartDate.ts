@@ -23,7 +23,8 @@ export function getRenewalStartDate(client: RenewalClient): {
   const end = startOfDay(new Date(endRaw))
   const daysSinceEnd = differenceInCalendarDays(today, end)
 
-  if (status === 'expired' && daysSinceEnd > RENEWAL_GRACE_DAYS) {
+  // Judged by the end date, not the stored status: the expiry job may not have marked it expired yet.
+  if (daysSinceEnd > RENEWAL_GRACE_DAYS) {
     return { startDate: today, daysSinceEnd, showLapseConfirm: true }
   }
 

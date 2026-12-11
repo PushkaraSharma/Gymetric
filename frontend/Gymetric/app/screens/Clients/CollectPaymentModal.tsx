@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { View, TextInput, Pressable, Modal, TouchableWithoutFeedback, ViewStyle, Keyboard } from 'react-native'
 import { useAppTheme } from '@/theme/context'
 import { Text } from '@/components/Text'
@@ -8,9 +8,7 @@ import { ThemedStyle } from '@/theme/types'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { api } from '@/services/Api'
 import Toast from 'react-native-toast-message'
-import ShareReceiptModal from '@/components/ShareReceiptModal'
-import { useAppSelector } from '@/redux/Hooks'
-import { selectGymInfo } from '@/redux/state/GymStates'
+import { useNavigation } from '@react-navigation/native'
 import ToastApp from '@/components/common/ToastApp'
 
 type Props = {
@@ -22,14 +20,16 @@ type Props = {
 
 const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => {
     const { theme: { colors }, themed } = useAppTheme()
-    const gymInfo = useAppSelector(selectGymInfo)
+    const navigation = useNavigation<any>()
     const [amount, setAmount] = useState('')
     const [method, setMethod] = useState('Cash')
     const [remarks, setRemarks] = useState('')
     const [loading, setLoading] = useState(false)
-    const [showReceipt, setShowReceipt] = useState(false)
-    const [lastPayment, setLastPayment] = useState<any>(null)
-    const [updatedClient, setUpdatedClient] = useState<any>(null)
+
+    // Opens ready to clear the whole balance; the amount can still be lowered for a part payment.
+    useEffect(() => {
+        if (visible && client?.balance > 0) setAmount(String(client.balance))
+    }, [visible, client?.balance])
 
     const handleCollect = async () => {
         const num = Number(amount)
@@ -50,38 +50,30 @@ const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => 
         })
         setLoading(false)
         if (response.kind === 'ok') {
-            Toast.show({ type: 'success', text1: 'Payment collected' })
-            setLastPayment({ amount: num, method, date: new Date(), remarks: remarks || 'Balance collection' })
-            setUpdatedClient(response.data)
+            // Ends on the same success screen as adding or renewing, with the balance left and a Share receipt button.
+            navigation.navigate('Membership Success', {
+                kind: 'payment', clientId: client._id, clientName: client?.name ?? '', paid: num, method, remarks: remarks || undefined,
+            })
             setAmount('')
             setRemarks('')
             onSuccess()
             onClose()
-            setShowReceipt(true)
         }
     }
 
     return (
         <>
-            <ShareReceiptModal
-                visible={showReceipt}
-                onClose={() => setShowReceipt(false)}
-                gym={gymInfo}
-                client={updatedClient || client}
-                payment={lastPayment}
-                receiptConfig={{}}
-            />
             <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
                 <TouchableWithoutFeedback onPress={onClose}>
                     <View style={themed($overlay)}>
                         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
                             <View style={themed($container)}>
-                                <Text preset="subheading" weight="bold">Collect Payment</Text>
+                                <Text preset="subheading" weight="bold">Collect payment</Text>
                                 <Text style={{ color: colors.textDim, marginVertical: spacing.xs }}>
-                                    Outstanding: ₹{client?.balance || 0}
+                                    {client?.name ? `${client.name} · ` : ''}₹{Number(client?.balance || 0).toLocaleString('en-IN')} due
                                 </Text>
                                 <TextInput
-                                    placeholder="Amount"
+                                    placeholder="Amount (₹)"
                                     keyboardType="number-pad"
                                     value={amount}
                                     onChangeText={setAmount}

@@ -83,7 +83,20 @@ const Activity = () => {
               <Text weight="semiBold">No activity in this period</Text>
             </View>
           }
-          renderItem={({ item }) => <ActivityCard item={item} />}
+          // One card for the whole list: rows share side borders, and the first and last round its corners.
+          renderItem={({ item, index }) => {
+            const first = index === 0
+            const last = index === items.length - 1
+            return (
+              <View style={{
+                backgroundColor: colors.surface, borderColor: colors.border, borderLeftWidth: 1, borderRightWidth: 1, overflow: 'hidden',
+                ...(first && { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 }),
+                ...(last && { borderBottomWidth: 1, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 }),
+              }}>
+                <ActivityCard item={item} grouped showDivider={!first} />
+              </View>
+            )
+          }}
         />
       )}
     </Screen>

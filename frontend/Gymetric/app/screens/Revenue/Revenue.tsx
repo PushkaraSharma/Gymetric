@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { View, ViewStyle, ScrollView, Platform, Pressable, Dimensions } from 'react-native'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { Screen } from '@/components/Screen'
@@ -174,6 +175,8 @@ const Revenue = () => {
             toDate={bounds.toDate}
             onSelect={setPeriodId}
             onCustomRange={(from, to) => { setCustomFrom(from); setCustomTo(to) }}
+            maxRangeMonths={24}
+            earliestMonthsBack={120}
           />
         </View>
         <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.md }}>
@@ -274,7 +277,7 @@ const Revenue = () => {
                 </View>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text weight="bold" style={{ color: colors.success }}>+₹{item.amount}</Text>
+                <Text weight="bold" style={{ color: colors.success }}>+{rupees(item.amount)}</Text>
                 <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }}>{item.method}</Text>
               </View>
             </Pressable>

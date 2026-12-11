@@ -1,10 +1,8 @@
 name: Daily Membership Expiry Logic
+# Scheduled runs moved to the VM's cron (server/deploy/gymkarta-jobs.cron).
+# This workflow is manual-only: use "Run workflow" in GitHub if needed.
 on:
-  schedule:
-    # 18:30 UTC is exactly 00:00 IST (Indian Standard Time)
-    - cron: '30 18 * * *'
-  # This lets you test it manually by clicking a button in GitHub
-  workflow_dispatch: 
+  workflow_dispatch:
 
 jobs:
   ping-server:

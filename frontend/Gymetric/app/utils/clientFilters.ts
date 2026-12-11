@@ -1,4 +1,4 @@
-import { addDays, isAfter, isBefore, isSameDay, parseISO, startOfMonth } from 'date-fns'
+import { addDays, differenceInCalendarDays, isAfter, isBefore, isSameDay, parseISO, startOfMonth } from 'date-fns'
 
 export const STATUS_FILTER_IDS = [
   'All Clients',
@@ -121,4 +121,27 @@ export const computeFilterCounts = (clients: any[]) => {
     if (isNewThisMonth(c, now)) counts['New this month'] = (counts['New this month'] || 0) + 1
   })
   return counts
+}
+
+export type Attention = {
+  action: 'renew' | 'collect'
+  text: string
+  tone: 'warning' | 'error'
+  rank: number
+}
+
+// Why a client needs the owner today, or null. Renewal reasons are skipped once a renewal is already booked.
+export const attentionFor = (c: any, now: Date): Attention | null => {
+  const end = c.activeMembership?.endDate ? parseISO(c.activeMembership.endDate) : null
+  const days = end ? differenceInCalendarDays(end, now) : 0
+  const due = (c.balance || 0) > 0 ? `₹${Number(c.balance).toLocaleString('en-IN')} due` : null
+  const renewed = !!c.upcomingMembership
+  let renew: { text: string; tone: Attention['tone']; rank: number } | null = null
+  if (!renewed && isExpiringToday(c, now)) renew = { text: 'Ends today', tone: 'error', rank: 0 }
+  else if (!renewed && isExpiringSoon(c, now, addDays(now, 7))) renew = { text: days === 1 ? 'Ends tomorrow' : `Ends in ${days} days`, tone: 'warning', rank: 2 + days }
+  else if (!renewed && isRecentlyExpired(c, now)) renew = { text: days === 0 ? 'Expired today' : `Expired ${-days} day${days === -1 ? '' : 's'} ago`, tone: 'error', rank: 10 - days }
+
+  if (renew) return { action: 'renew', text: due ? `${renew.text} · ${due}` : renew.text, tone: renew.tone, rank: renew.rank }
+  if (due) return { action: 'collect', text: due, tone: 'error', rank: 1 }
+  return null
 }

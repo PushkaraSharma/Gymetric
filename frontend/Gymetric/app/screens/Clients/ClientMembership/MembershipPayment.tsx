@@ -1,3 +1,4 @@
+import { rupees } from '@/utils/money'
 import { Pressable, TextInput, View, ViewStyle } from 'react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
@@ -9,6 +10,8 @@ import { ClientOnBoardingType, MembershipRenewType } from '@/utils/types'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
 import { Check, Wallet, AlertCircle } from 'lucide-react-native'
 import { formatDate } from 'date-fns'
+import { membershipEndDate } from '@/utils/membershipEnd'
+import { usePermission } from '@/utils/permissions'
 
 type Props = {
     handleForm: (field: string, value: any) => void,
@@ -42,8 +45,23 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
         return d === 1 ? '1 day' : `${d} days`
     }
 
+    // The plan price is fixed; a discount (with bill.discount) is the only way to change the total.
+    const canDiscount = usePermission('bill.discount')
+    const price = Number(selectedMembership?.price ?? (form.amount || 0) + (form.discount || 0))
+    const discount = form.discount || 0
+    const setDiscount = (value: number) => {
+        const next = Math.min(Math.max(0, value), price)
+        const total = price - next
+        handleForm('discount', next)
+        handleForm('amount', total)
+        // Keep "received" at the full total unless it was lowered on purpose.
+        if ((form.amountReceived ?? 0) > total || (form.amountReceived ?? 0) === (form.amount || 0)) handleForm('amountReceived', total)
+    }
+
     const balanceDue = Math.max(0, (form.amount || 0) - (form.amountReceived || 0))
     const startLabel = 'startDate' in form && form.startDate ? formatDate(form.startDate, 'dd MMM yyyy') : null
+    // Shown before charging so the owner can check the term; starts today when no date was picked.
+    const endDate = membershipEndDate(new Date(('startDate' in form && form.startDate) || Date.now()), selectedMembership)
 
     return (
         <View>
@@ -64,31 +82,52 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                         <Text weight="medium" size="sm">{startLabel}</Text>
                     </View>
                 )}
+                {endDate && (
+                    <View style={themed($summaryRow)}>
+                        <Text size="sm" style={{ color: colors.textDim }}>Ends</Text>
+                        <Text weight="medium" size="sm">{formatDate(endDate, 'dd MMM yyyy')}</Text>
+                    </View>
+                )}
+                <View style={themed($summaryRow)}>
+                    <Text size="sm" style={{ color: colors.textDim }}>Plan price</Text>
+                    <Text weight="medium" size="sm">{rupees(price)}</Text>
+                </View>
+                {discount > 0 && (
+                    <View style={themed($summaryRow)}>
+                        <Text size="sm" style={{ color: colors.success }}>Discount</Text>
+                        <Text weight="medium" size="sm" style={{ color: colors.success }}>− {rupees(discount)}</Text>
+                    </View>
+                )}
                 <View style={[themed($summaryRow), { borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.sm, marginTop: spacing.xs }]}>
-                    <Text weight="semiBold">Total</Text>
-                    <Text weight="bold" size="lg">₹{form.amount || 0}</Text>
+                    <Text weight="semiBold">Total payable</Text>
+                    <Text weight="bold" size="lg">{rupees(form.amount || 0)}</Text>
                 </View>
             </View>
 
-            <ClientSectionLabel title="Amount" subtitle="Total payable and amount received now" />
-
-            <View style={themed($amountCard)}>
-                <Text size="xs" style={{ color: colors.textDim, marginBottom: 6 }}>TOTAL PAYABLE</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text size="xxl" weight="bold" style={{ marginRight: 4 }}>₹</Text>
-                    <TextInput
-                        keyboardType="number-pad"
-                        value={form.amount?.toString()}
-                        onChangeText={(val) => {
-                            const num = Number(val) || 0
-                            handleForm('amount', num)
-                            if ((form.amountReceived || 0) > num) handleForm('amountReceived', num)
-                        }}
-                        returnKeyType="done"
-                        style={{ fontSize: 32, fontWeight: '700', color: colors.text, flex: 1 }}
-                    />
+            {canDiscount && price > 0 ? (
+                <View style={[themed($amountCard), $inlineCard]}>
+                    <View style={{ flex: 1 }}>
+                        <Text size="xs" weight="semiBold" style={{ color: colors.textDim }}>DISCOUNT</Text>
+                        <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }}>Up to the plan price</Text>
+                    </View>
+                    {/* ₹ sits inside the box, right next to the amount. */}
+                    <View style={[$discountBox, { borderColor: discount ? colors.primary : colors.border }]}>
+                        <Text weight="bold" style={{ color: colors.textDim, fontSize: 20 }}>₹</Text>
+                        <TextInput
+                            keyboardType="number-pad"
+                            value={discount ? String(discount) : ''}
+                            placeholder="0"
+                            placeholderTextColor={colors.textDim}
+                            onChangeText={(val) => setDiscount(Number(val.replace(/\D/g, '')) || 0)}
+                            returnKeyType="done"
+                            accessibilityLabel="Discount"
+                            style={{ fontSize: 20, fontWeight: '700', color: colors.text, minWidth: 48, marginLeft: 4, paddingVertical: 0 }}
+                        />
+                    </View>
                 </View>
-            </View>
+            ) : null}
+
+            <ClientSectionLabel title="Payment" subtitle="Amount received now; the rest goes on the client's balance" />
 
             <View style={themed($amountCard)}>
                 <Text size="xs" style={{ color: colors.textDim, marginBottom: 6 }}>AMOUNT RECEIVED NOW</Text>
@@ -106,7 +145,7 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                     <View style={[themed($hint), { backgroundColor: colors.errorBackground }]}>
                         <AlertCircle size={14} color={colors.error} />
                         <Text size="xs" style={{ color: colors.error, marginLeft: 6, flex: 1 }}>
-                            ₹{balanceDue} will be added to member's balance
+                            {rupees(balanceDue)} will be added to the client's balance
                         </Text>
                     </View>
                 ) : (form.amountReceived || 0) > 0 ? (
@@ -143,7 +182,7 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
             <View style={[themed($footerNote), { marginBottom: spacing.xl }]}>
                 <Wallet size={16} color={colors.textDim} />
                 <Text size="xxs" style={{ color: colors.textDim, marginLeft: 8, flex: 1 }}>
-                    Payment is recorded immediately. You can share a receipt after onboarding.
+                    Payment is recorded immediately. You can share the receipt on the next screen.
                 </Text>
             </View>
         </View>
@@ -223,3 +262,14 @@ const $footerNote: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     borderWidth: 1,
     borderColor: colors.border,
 })
+
+const $inlineCard: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 8 }
+
+const $discountBox: ViewStyle = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 48,
+}

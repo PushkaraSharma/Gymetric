@@ -16,6 +16,8 @@ export type ClientOnBoardingType = {
     primaryDetails: ClientDetailsType,
     dependents: DependentType[]
     amount: number,
+    // Off the plan price; the server checks bill.discount.
+    discount?: number,
     amountReceived: number,
     method: string,
     paymentReceived?: boolean,
@@ -25,6 +27,8 @@ export type ClientOnBoardingType = {
 export type MembershipRenewType = {
     id: number,
     amount: number,
+    // Off the plan price; the server checks bill.discount.
+    discount?: number,
     amountReceived: number,
     method: string,
     paymentReceived?: boolean,
@@ -48,4 +52,4 @@ export type BackendResponse<T> = {
     error?: string
 }
 
-export type ApiResult = { kind: "ok"; data: any } | { kind: "error"; message: string }
+export type ApiResult = { kind: "ok"; data: any } | { kind: "error"; message: string; status?: number }

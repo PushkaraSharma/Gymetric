@@ -29,6 +29,7 @@ const ICONS: Record<PeriodId, React.ComponentType<{ size: number; color: string 
   this_month: CalendarDays,
   last_month: Calendar,
   last_6_months: CalendarClock,
+  last_12_months: CalendarClock,
   custom: Calendar,
 }
 
@@ -51,9 +52,12 @@ interface PeriodPickerProps {
   toDate: Date
   onSelect: (id: PeriodId) => void
   onCustomRange: (from: Date, to: Date) => void
+  // Longest custom range and how far back it can start (match the server's limits for the screen).
+  maxRangeMonths?: number
+  earliestMonthsBack?: number
 }
 
-export function PeriodPicker({ options, selectedId, fromDate, toDate, onSelect, onCustomRange }: PeriodPickerProps) {
+export function PeriodPicker({ options, selectedId, fromDate, toDate, onSelect, onCustomRange, maxRangeMonths = 6, earliestMonthsBack = 6 }: PeriodPickerProps) {
   const sheetRef = useRef<BottomSheetModal>(null)
   const { bottom } = useSafeAreaInsets()
   const { themed, theme: { colors, spacing } } = useAppTheme()
@@ -91,7 +95,7 @@ export function PeriodPicker({ options, selectedId, fromDate, toDate, onSelect, 
   const submit = () => {
     const start = startOfDaySafe(startDate)
     const end = startOfDaySafe(endDate || startDate)
-    const err = rangeError(start, end)
+    const err = rangeError(start, end, maxRangeMonths)
     if (err) {
       Toast.show({ type: 'error', text1: 'Invalid range', text2: err })
       return
@@ -164,7 +168,7 @@ export function PeriodPicker({ options, selectedId, fromDate, toDate, onSelect, 
                   mode="range"
                   startDate={startDate}
                   endDate={endDate || undefined}
-                  minDate={customMinDate()}
+                  minDate={customMinDate(earliestMonthsBack)}
                   maxDate={customMaxDate()}
                   onChange={(params: any) => {
                     if (params.startDate) setStartDate(asJsDate(params.startDate))

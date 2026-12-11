@@ -1,8 +1,7 @@
 name: Daily Push Summary
+# Scheduled runs moved to the VM's cron (server/deploy/gymkarta-jobs.cron).
+# This workflow is manual-only: use "Run workflow" in GitHub if needed.
 on:
-  schedule:
-    # 02:30 UTC = 08:00 IST
-    - cron: '30 2 * * *'
   workflow_dispatch:
 
 jobs:

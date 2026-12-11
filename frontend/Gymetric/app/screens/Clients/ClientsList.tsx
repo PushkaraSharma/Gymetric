@@ -26,9 +26,16 @@ import {
   matchesGenderFilter,
   matchesPlanFilter,
   sortClients,
+  attentionFor,
+  Attention,
 } from '@/utils/clientFilters'
+import { usePermissions } from '@/utils/permissions'
 import { MembersSortSheet, MembersSortSheetRef } from '@/components/clients/MembersSortSheet'
 import { MembersFilterSheet, MembersFilterSheetRef } from '@/components/clients/MembersFilterSheet'
+
+type Row =
+  | { kind: 'header'; title: string; attention?: boolean }
+  | { kind: 'client'; client: any; attention?: Attention }
 
 const ClientsList = ({ route }: any) => {
   const { themed, theme: { colors, spacing } } = useAppTheme()
@@ -36,6 +43,7 @@ const ClientsList = ({ route }: any) => {
   const clients = useAppSelector(selectAllClients)
   const sortSheetRef = useRef<MembersSortSheetRef>(null)
   const filterSheetRef = useRef<MembersFilterSheetRef>(null)
+  const can = usePermissions()
 
   const [searchText, setSearchText] = useState('')
   const selectedFilter = (route?.params?.filter ?? 'All Clients') as StatusFilterId
@@ -111,6 +119,36 @@ const ClientsList = ({ route }: any) => {
     return sortClients(list, sortKey)
   }, [clients, selectedFilter, searchText, sortKey, genderFilter, selectedPlans])
 
+  // On the plain "All Clients" view, clients who need the owner today come first.
+  const rows = useMemo<Row[]>(() => {
+    const all: Row[] = filteredClients.map((client: any) => ({ kind: 'client', client }))
+    if (selectedFilter !== 'All Clients' || searchText.trim()) return all
+    const now = new Date()
+    const urgent: (Row & { kind: 'client' })[] = []
+    const rest: Row[] = []
+    filteredClients.forEach((client: any) => {
+      const attention = attentionFor(client, now)
+      if (attention) urgent.push({ kind: 'client', client, attention })
+      else rest.push({ kind: 'client', client })
+    })
+    if (!urgent.length) return all
+    urgent.sort((a, b) => a.attention!.rank - b.attention!.rank)
+    return [
+      { kind: 'header', title: `Needs attention · ${urgent.length}`, attention: true },
+      ...urgent,
+      ...(rest.length ? [{ kind: 'header', title: `Everyone else · ${rest.length}` } as Row, ...rest] : []),
+    ]
+  }, [filteredClients, selectedFilter, searchText])
+
+  const actionFor = (client: any, attention?: Attention) => {
+    if (attention?.action === 'renew' && can('clients.renew'))
+      return { label: 'Renew', onPress: () => navigate('Renew Membership', { client }) }
+    if (attention?.action === 'collect' && can('clients.collect') && client.role !== 'dependent')
+      // Collect opens on the client's profile, so the owner sees the dues and payments behind it.
+      return { label: 'Collect', onPress: () => navigate('Client Profile', { data: client, openCollect: true }) }
+    return undefined
+  }
+
   const applyFilters = (plans: string[], gender: GenderFilter) => {
     setSelectedPlans(plans)
     setGenderFilter(gender)
@@ -120,7 +158,7 @@ const ClientsList = ({ route }: any) => {
     <SafeAreaView style={themed($container)} edges={['top']}>
       <View style={themed($header)}>
         <View style={$headerRow}>
-          <Text style={themed($pageTitle)}>Members</Text>
+          <Text style={themed($pageTitle)}>Clients</Text>
           <View style={$headerActions}>
             <TouchableOpacity
               onPress={() => sortSheetRef.current?.present()}
@@ -163,13 +201,20 @@ const ClientsList = ({ route }: any) => {
         ) : (
           <FlatList
             style={{ flex: 1 }}
-            data={filteredClients}
-            keyExtractor={(item) => item._id || item.phoneNumber}
-            renderItem={({ item, index }) => (
+            data={rows}
+            keyExtractor={(row) => row.kind === 'header' ? row.title : (row.client._id || row.client.phoneNumber)}
+            renderItem={({ item: row, index }) => row.kind === 'header' ? (
+              <Text size="xs" weight="semiBold" style={[themed($sectionLabel), { color: row.attention ? colors.warning : colors.textDim }]}>
+                {row.title}
+              </Text>
+            ) : (
               <ClientListCard
-                client={item}
-                index={index}
-                onPress={() => navigate('Client Profile', { data: item })}
+                client={row.client}
+                first={index === 0 || rows[index - 1].kind === 'header'}
+                last={index === rows.length - 1 || rows[index + 1].kind === 'header'}
+                onPress={() => navigate('Client Profile', { data: row.client })}
+                note={row.attention ? { text: row.attention.text, tone: row.attention.tone } : undefined}
+                action={actionFor(row.client, row.attention)}
               />
             )}
             contentContainerStyle={{ paddingBottom: 120 }}
@@ -192,12 +237,12 @@ const ClientsList = ({ route }: any) => {
                 <View style={[themed($emptyIcon), { backgroundColor: colors.primaryBackground }]}>
                   <Users size={32} color={colors.primary} />
                 </View>
-                <Text weight="semiBold" size="md">No members found</Text>
+                <Text weight="semiBold" size="md">No clients found</Text>
                 <Text size="sm" style={{ color: colors.textDim, textAlign: 'center', marginTop: 4 }}>
-                  {searchText ? 'Try a different search term' : selectedFilter !== 'All Clients' || activeFilterCount > 0 ? 'No members match this filter' : 'Add your first gym member to get started'}
+                  {searchText ? 'Try a different search term' : selectedFilter !== 'All Clients' || activeFilterCount > 0 ? 'No clients match this filter' : 'Add your first client to get started'}
                 </Text>
-                {!searchText && selectedFilter === 'All Clients' && activeFilterCount === 0 && (
-                  <Button title="Add Member" onPress={() => navigate('Add Client')} style={{ marginTop: spacing.lg, minWidth: 160 }} />
+                {!searchText && selectedFilter === 'All Clients' && activeFilterCount === 0 && can('clients.create') && (
+                  <Button title="Add Client" onPress={() => navigate('Add Client')} style={{ marginTop: spacing.lg, minWidth: 160 }} />
                 )}
               </View>
             }
@@ -205,9 +250,11 @@ const ClientsList = ({ route }: any) => {
         )}
       </View>
 
-      <Pressable style={themed($fab)} onPress={() => navigate('Add Client')}>
-        <Plus size={26} color={colors.background} />
-      </Pressable>
+      {can('clients.create') ? (
+        <Pressable style={themed($fab)} onPress={() => navigate('Add Client')} accessibilityLabel="Add client">
+          <Plus size={26} color={colors.background} />
+        </Pressable>
+      ) : null}
 
       <MembersSortSheet ref={sortSheetRef} sortKey={sortKey} onSelect={setSortKey} />
       <MembersFilterSheet
@@ -271,6 +318,14 @@ const $stickyHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingTop: spacing.sm,
   paddingBottom: spacing.sm,
   zIndex: 2,
+})
+
+const $sectionLabel: ThemedStyle<TextStyle> = ({ spacing }) => ({
+  textTransform: 'uppercase',
+  letterSpacing: 0.6,
+  marginTop: spacing.xs,
+  marginBottom: spacing.xs,
+  marginLeft: 4,
 })
 
 const $pageTitle: ThemedStyle<TextStyle> = ({ typography, colors }) => ({
