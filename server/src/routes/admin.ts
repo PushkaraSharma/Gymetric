@@ -8,6 +8,7 @@ import {
     branches,
     members,
     messageLogs,
+    organizations,
     staff,
     users,
 } from "../db/schema.js";
@@ -62,9 +63,13 @@ export async function adminRoutes(app: FastifyInstance) {
         });
 
         api.get("/gyms", async () => {
-            const monthStart = new Date();
-            monthStart.setDate(1);
-            monthStart.setHours(0, 0, 0, 0);
+            const currentMonthIst = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "Asia/Kolkata",
+                year: "numeric",
+                month: "2-digit",
+            }).format(new Date()).slice(0, 7);
+
+            const monthExpr = sql<string>`to_char(date_trunc('month', ${messageLogs.sentAt} AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM')`;
 
             const [
                 branchRows,
@@ -73,8 +78,7 @@ export async function adminRoutes(app: FastifyInstance) {
                 memberCounts,
                 staffCounts,
                 deviceCounts,
-                waAllRows,
-                waMonthRows,
+                waMonthlyRows,
             ] = await Promise.all([
                 db.select().from(branches).orderBy(desc(branches.createdAt)),
                 db.select().from(branchSettings),
@@ -95,23 +99,15 @@ export async function adminRoutes(app: FastifyInstance) {
                 db
                     .select({
                         branchId: messageLogs.branchId,
+                        month: monthExpr,
                         templates: sql<number>`count(*) filter (where ${messageLogs.template} is not null and ${messageLogs.status} in ('sent','delivered','read'))::int`,
                         replies: sql<number>`count(*) filter (where ${messageLogs.template} is null and ${messageLogs.status} in ('sent','delivered','read'))::int`,
                         failed: sql<number>`count(*) filter (where ${messageLogs.status} = 'failed')::int`,
                     })
                     .from(messageLogs)
-                    .where(eq(messageLogs.direction, "out"))
-                    .groupBy(messageLogs.branchId),
-                db
-                    .select({
-                        branchId: messageLogs.branchId,
-                        templates: sql<number>`count(*) filter (where ${messageLogs.template} is not null and ${messageLogs.status} in ('sent','delivered','read'))::int`,
-                        replies: sql<number>`count(*) filter (where ${messageLogs.template} is null and ${messageLogs.status} in ('sent','delivered','read'))::int`,
-                        failed: sql<number>`count(*) filter (where ${messageLogs.status} = 'failed')::int`,
-                    })
-                    .from(messageLogs)
-                    .where(and(eq(messageLogs.direction, "out"), gte(messageLogs.sentAt, monthStart)))
-                    .groupBy(messageLogs.branchId),
+                    .where(and(eq(messageLogs.direction, "out"), isNotNull(messageLogs.sentAt)))
+                    .groupBy(messageLogs.branchId, monthExpr)
+                    .orderBy(desc(monthExpr)),
             ]);
 
             const settingsByBranch = new Map(settingsRows.map((s) => [s.branchId, s]));
@@ -119,15 +115,32 @@ export async function adminRoutes(app: FastifyInstance) {
             const membersByBranch = new Map(memberCounts.map((r) => [r.branchId, Number(r.total)]));
             const staffByBranch = new Map(staffCounts.map((r) => [r.branchId, Number(r.total)]));
             const devicesByBranch = new Map(deviceCounts.map((r) => [r.branchId, Number(r.total)]));
-            const waAllByBranch = new Map(waAllRows.map((r) => [r.branchId, r]));
-            const waMonthByBranch = new Map(waMonthRows.map((r) => [r.branchId, r]));
+            const waMonthsByBranch = new Map<string, Array<{ month: string; templates: number; replies: number; failed: number }>>();
+            for (const row of waMonthlyRows) {
+                const list = waMonthsByBranch.get(row.branchId) ?? [];
+                list.push({
+                    month: row.month,
+                    templates: row.templates,
+                    replies: row.replies,
+                    failed: row.failed,
+                });
+                waMonthsByBranch.set(row.branchId, list);
+            }
 
             const gyms = branchRows.map((b) => {
                 const plan = gymPlanOf(b);
                 const s = settingsByBranch.get(b.id);
                 const owner = ownerByBranch.get(b.id);
-                const waAll = waAllByBranch.get(b.id);
-                const waMonth = waMonthByBranch.get(b.id);
+                const months = waMonthsByBranch.get(b.id) ?? [];
+                const cur = months.find((m) => m.month === currentMonthIst);
+                const allTime = months.reduce(
+                    (acc, m) => ({
+                        templates: acc.templates + m.templates,
+                        replies: acc.replies + m.replies,
+                        failed: acc.failed + m.failed,
+                    }),
+                    { templates: 0, replies: 0, failed: 0 },
+                );
                 return {
                     id: b.id,
                     name: b.name,
@@ -162,16 +175,14 @@ export async function adminRoutes(app: FastifyInstance) {
                         sendOnReminder: s?.whatsappSendOnReminder ?? true,
                     },
                     usage: {
-                        allTime: {
-                            templates: waAll?.templates ?? 0,
-                            replies: waAll?.replies ?? 0,
-                            failed: waAll?.failed ?? 0,
-                        },
+                        currentMonth: currentMonthIst,
                         thisMonth: {
-                            templates: waMonth?.templates ?? 0,
-                            replies: waMonth?.replies ?? 0,
-                            failed: waMonth?.failed ?? 0,
+                            templates: cur?.templates ?? 0,
+                            replies: cur?.replies ?? 0,
+                            failed: cur?.failed ?? 0,
                         },
+                        allTime,
+                        months,
                     },
                 };
             });
@@ -351,6 +362,36 @@ export async function adminRoutes(app: FastifyInstance) {
 
             return { messages: rows };
         });
+
+        api.delete("/gyms/:id", async (request: any, reply) => {
+            const id = validId(request.params?.id);
+            if (!id) return reply.status(400).send({ error: "Invalid gym id" });
+
+            const deleted = await db.transaction(async (tx) => {
+                const [branch] = await tx
+                    .select({ id: branches.id, name: branches.name, organizationId: branches.organizationId })
+                    .from(branches)
+                    .where(eq(branches.id, id))
+                    .limit(1);
+                if (!branch) return null;
+
+                await tx.delete(branches).where(eq(branches.id, id));
+
+                const [remaining] = await tx
+                    .select({ total: count() })
+                    .from(branches)
+                    .where(eq(branches.organizationId, branch.organizationId));
+                if (Number(remaining?.total ?? 0) === 0) {
+                    await tx.delete(organizations).where(eq(organizations.id, branch.organizationId));
+                }
+                return branch;
+            });
+
+            if (!deleted) return reply.status(404).send({ error: "Gym not found" });
+
+            invalidatePlan(id);
+            return { deleted: true, id: deleted.id, name: deleted.name };
+        });
     }, { prefix: "/api/admin" });
 }
 
@@ -447,7 +488,7 @@ const ADMIN_HTML = `<!doctype html>
             <th>Plan</th>
             <th>Size</th>
             <th>WhatsApp</th>
-            <th>WA Usage &amp; Cost</th>
+            <th>WA This Month</th>
             <th></th>
           </tr>
         </thead>
@@ -469,6 +510,7 @@ const ADMIN_HTML = `<!doctype html>
     <div class="tabs">
       <button id="tPlan" class="active" onclick="setTab('plan')">Plan</button>
       <button id="tWa" onclick="setTab('wa')">Meta / WhatsApp</button>
+      <button id="tUsage" onclick="setTab('usage')">WA Billing</button>
       <button id="tOps" onclick="setTab('ops')">Flags &amp; Logs</button>
     </div>
     <div id="tabBody"></div>
@@ -565,25 +607,24 @@ function render() {
   $("tbody").innerHTML = filtered.map((g) => {
     const exp = g.plan.expiresAt ? "exp " + new Date(g.plan.expiresAt).toLocaleDateString() : "no expiry";
     const mCost = fmtInr(g.usage.thisMonth.templates * rate);
-    const aCost = fmtInr(g.usage.allTime.templates * rate);
     return \`<tr>
       <td><strong>\${esc(g.name)}</strong><div class="sub">\${esc(g.ownerName || "-")} · \${esc(g.ownerPhone || "-")}</div></td>
       <td><span class="badge b-\${g.plan.effective}">\${g.plan.effective}</span><div class="sub">\${exp}</div></td>
       <td>\${g.counts.members} members<div class="sub">\${g.counts.staff} staff · \${g.counts.devices} bio</div></td>
       <td><span class="badge \${g.whatsapp.active ? "b-on" : "b-off"}">\${g.whatsapp.active ? "active" : "off"}</span><div class="sub">\${esc(g.whatsapp.phoneNumberId || "not set")}</div></td>
-      <td><strong>\${aCost}</strong> <span class="sub">(\${g.usage.allTime.templates} tpl)</span><div class="sub">This mo: \${mCost} (\${g.usage.thisMonth.templates}) · fail: \${g.usage.allTime.failed}</div></td>
+      <td style="cursor:pointer" onclick="openModal('\${g.id}','usage')" title="Click to view all past months"><strong>\${mCost}</strong> <span class="sub">(\${g.usage.thisMonth.templates} tpl)</span><div class="sub">fail: \${g.usage.thisMonth.failed} · <span style="color:var(--accent)">Past months</span></div></td>
       <td style="text-align:right"><button onclick="openModal('\${g.id}')">Manage</button></td>
     </tr>\`;
   }).join("") || '<tr><td colspan="6" class="sub" style="text-align:center;padding:24px">No gyms match</td></tr>';
 }
 
-function openModal(id) {
+function openModal(id, tab) {
   currentGym = gyms.find((g) => g.id === id);
   if (!currentGym) return;
   $("mTitle").textContent = currentGym.name;
   $("mSub").textContent = (currentGym.ownerName || "Owner") + " · " + (currentGym.ownerPhone || "") + " · " + currentGym.id;
   $("modalBg").classList.add("open");
-  setTab("plan");
+  setTab(tab || "plan");
 }
 
 function closeModal() {
@@ -593,7 +634,7 @@ function closeModal() {
 
 function setTab(tab) {
   currentTab = tab;
-  ["Plan", "Wa", "Ops"].forEach((t) => $("t" + t).classList.toggle("active", t.toLowerCase() === tab));
+  ["Plan", "Wa", "Usage", "Ops"].forEach((t) => $("t" + t).classList.toggle("active", t.toLowerCase() === tab));
   const g = currentGym;
   if (tab === "plan") {
     const expVal = g.plan.expiresAt ? new Date(g.plan.expiresAt).toISOString().slice(0, 10) : "";
@@ -634,11 +675,36 @@ function setTab(tab) {
       <label class="check"><input id="wRem" type="checkbox" \${w.sendOnReminder?"checked":""} /> Send Reminder</label>
       <button class="primary" onclick="saveWa()">Save Meta / WhatsApp</button>
     \`;
+  } else if (tab === "usage") {
+    const rate = Math.max(0, Number($("rateInput").value) || 0);
+    const months = g.usage.months || [];
+    const rowsHtml = months.length
+      ? months.map((m) => \`<tr>
+          <td><strong>\${esc(m.month)}</strong>\${m.month === g.usage.currentMonth ? ' <span class="badge b-on">this mo</span>' : ""}</td>
+          <td>\${m.templates}</td>
+          <td class="sub">\${m.failed}</td>
+          <td><strong>\${fmtInr(m.templates * rate)}</strong></td>
+        </tr>\`).join("")
+      : '<tr><td colspan="4" class="sub" style="text-align:center;padding:16px">No outbound WhatsApp messages yet</td></tr>';
+    $("tabBody").innerHTML = \`
+      <div class="sub" style="margin-bottom:10px">Billable templates (sent / delivered / read) by month (IST) at ₹\${rate}/tpl. Failed messages are not billed.</div>
+      <table>
+        <thead><tr><th>Month</th><th>Templates</th><th>Failed</th><th>Est. Cost</th></tr></thead>
+        <tbody>\${rowsHtml}</tbody>
+        <tfoot><tr><td><strong>All-Time</strong></td><td><strong>\${g.usage.allTime.templates}</strong></td><td class="sub">\${g.usage.allTime.failed}</td><td><strong>\${fmtInr(g.usage.allTime.templates * rate)}</strong></td></tr></tfoot>
+      </table>
+    \`;
   } else {
     $("tabBody").innerHTML = \`
       <label class="check"><input id="fAtt" type="checkbox" \${g.attendanceEnabled?"checked":""} onchange="saveFlags()" /> Attendance Enabled</label>
       <h3 style="font-size:13px;margin:14px 0 8px;color:var(--muted)">Recent Outbound WhatsApp Logs (last 30)</h3>
       <div id="logsBox" class="sub">Loading...</div>
+      <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border)">
+        <h3 style="font-size:13px;margin:0 0 6px;color:var(--red)">Danger Zone</h3>
+        <div class="sub" style="margin-bottom:8px">Permanently delete <strong>\${esc(g.name)}</strong> and all its members, memberships, payments, staff, devices, and logs. Cannot be undone.</div>
+        <div class="field"><label>Type gym name to confirm</label><input id="delConfirm" type="text" placeholder="\${esc(g.name)}" /></div>
+        <button style="background:var(--red);border-color:var(--red);color:#fff" onclick="deleteGym()">Delete Gym &amp; All Data</button>
+      </div>
     \`;
     loadLogs(g.id);
   }
@@ -690,6 +756,23 @@ async function saveFlags() {
     });
     currentGym.attendanceEnabled = res.attendanceEnabled;
     toast("Attendance " + (res.attendanceEnabled ? "enabled" : "disabled"));
+  } catch (e) { toast("Error: " + e.message); }
+}
+
+async function deleteGym() {
+  const g = currentGym;
+  if (!g) return;
+  const typed = ($("delConfirm")?.value || "").trim();
+  if (typed !== g.name.trim()) {
+    toast("Type the exact gym name to confirm deletion");
+    return;
+  }
+  try {
+    await api("/gyms/" + g.id, { method: "DELETE" });
+    gyms = gyms.filter((x) => x.id !== g.id);
+    closeModal();
+    render();
+    toast("Deleted " + g.name + " and all its data");
   } catch (e) { toast("Error: " + e.message); }
 }
 
