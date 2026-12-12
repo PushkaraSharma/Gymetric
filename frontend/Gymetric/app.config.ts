@@ -43,6 +43,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     plugins: [
         "@react-native-community/datetimepicker",
         "expo-font",
+        "expo-image",
         [
             "expo-splash-screen",
             {

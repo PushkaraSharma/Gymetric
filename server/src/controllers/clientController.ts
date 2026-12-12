@@ -51,6 +51,7 @@ interface OnboardingBody {
     paymentReceived?: boolean;
     amountReceived?: number;
     startDate?: string;
+    paymentDate?: string;
     amount?: number;
     discount?: number;
 }
@@ -59,6 +60,7 @@ interface RenewalBody {
     id: string;
     planId: string;
     startDate: string;
+    paymentDate?: string;
     amount?: number;
     discount?: number;
     method: string;
@@ -161,6 +163,17 @@ const resolveMethod = (method: string | undefined, rawSplits: unknown, amount: n
     return { method: 'Split', splits };
 };
 
+const parsePaymentDate = (value?: string): Date => {
+    if (!value) return new Date();
+    const parsed = new Date(value);
+    // Allow any time up to the end of today (UTC+5:30 buffer) so picking "today" never fails on timezone edges.
+    const maxAllowed = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (Number.isNaN(parsed.getTime()) || parsed > maxAllowed) {
+        throw new HttpError(400, { success: false, message: 'Pick a payment date that is not in the future' });
+    }
+    return parsed;
+};
+
 // Adds the unpaid part of a sale to the balance and records what was received.
 const applyPayment = async (
     exec: Executor,
@@ -171,6 +184,7 @@ const applyPayment = async (
     membershipId: string,
     collectedByUserId?: string,
     rawSplits?: unknown,
+    paidAt?: Date,
 ) => {
     const balanceDue = totalAmount - amountReceived;
     const updated = await updateMember(exec, client.id, { balance: (client.balance || 0) + balanceDue });
@@ -190,7 +204,7 @@ const applyPayment = async (
             membershipId,
             amount: amountReceived,
             method: resolved.method,
-            paidAt: new Date(),
+            paidAt: paidAt ?? new Date(),
             type: 'membership',
             remarks,
             collectedByUserId,
@@ -360,7 +374,8 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
                 activeMembershipId: activeRef ?? null,
                 upcomingMembershipId: upcomingRef ?? null,
             });
-            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId, request.body.splits);
+            const paymentDate = parsePaymentDate(request.body.paymentDate);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId, request.body.splits, paymentDate);
 
             await addActivity(tx, {
                 gymId,
@@ -499,7 +514,8 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
                 withRefs = await updateMember(tx, primaryClient.id, { upcomingMembershipId: renewedMembership.id });
             }
 
-            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId, request.body.splits);
+            const paymentDate = parsePaymentDate(request.body.paymentDate);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId, request.body.splits, paymentDate);
 
             await addActivity(tx, {
                 gymId,
@@ -559,7 +575,7 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
                 throw new HttpError(400, { success: false, error: `Amount cannot exceed outstanding balance of ₹${found.balance}.` });
             }
 
-            const paymentDate = date ? new Date(date) : new Date();
+            const paymentDate = parsePaymentDate(date);
             const resolved = resolveMethod(method, splits, amount);
             const paymentId = randomUUID();
             await tx.insert(payments).values({

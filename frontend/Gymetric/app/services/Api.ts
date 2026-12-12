@@ -7,6 +7,7 @@ import Toast from "react-native-toast-message"
 import { ApiConfig, ApiResult, BackendResponse } from "@/utils/types"
 import { FEATURE_PLAN, type Feature } from "@/utils/permissions"
 import { showPremium } from "@/utils/premium"
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 
 export const DEFAULT_API_CONFIG: ApiConfig = {
   url: Config.API_URL,
@@ -14,6 +15,25 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
 }
 
 const SIGN_IN_URLS = new Set(['/api/auth/check-user', '/api/auth/login-password', '/api/auth/verify-otp', '/api/auth/onboard'])
+
+const PHOTO_MAX_SIDE = 1024
+
+// Camera photos are several MB; a profile picture never shows larger than this. Falls back to the original on any failure.
+const shrinkPhoto = async (uri: string) => {
+  try {
+    const original = await ImageManipulator.manipulate(uri).renderAsync()
+    const longest = Math.max(original.width, original.height)
+    const sized = longest > PHOTO_MAX_SIDE
+      ? await ImageManipulator.manipulate(original)
+        .resize(original.width >= original.height ? { width: PHOTO_MAX_SIDE } : { height: PHOTO_MAX_SIDE })
+        .renderAsync()
+      : original
+    const saved = await sized.saveAsync({ compress: 0.7, format: SaveFormat.JPEG })
+    return saved.uri
+  } catch {
+    return uri
+  }
+}
 
 export class Api {
   apisauce: ApisauceInstance
@@ -231,7 +251,8 @@ export class Api {
     return await this.apiRequest('get', '/api/whatsapp/logs', undefined, clean);
   };
 
-  uploadClientProfilePicture = async (clientId: string, imageUri: string) => {
+  uploadClientProfilePicture = async (clientId: string, originalUri: string) => {
+    const imageUri = await shrinkPhoto(originalUri);
     const formData = new FormData();
     const filename = imageUri.split('/').pop() || 'photo.jpg';
     const match = /\.(\w+)$/.exec(filename);
