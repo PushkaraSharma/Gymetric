@@ -1,7 +1,8 @@
 import React from 'react'
-import { Modal, View, ScrollView, TouchableWithoutFeedback, ViewStyle } from 'react-native'
+import { View, ViewStyle } from 'react-native'
 import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
+import { AppSheet } from '@/components/common/AppSheet'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { spacing } from '@/theme/spacing'
@@ -20,62 +21,46 @@ export const WhatsNewModal = ({ visible, onClose }: Props) => {
   if (!content) return null
 
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={themed($overlay)}>
-          <TouchableWithoutFeedback>
-            <View style={themed($box)}>
-              <View style={themed($badge)}>
-                <Text size="xxs" weight="semiBold" style={{ color: colors.primary }}>v{OTA_VERSION}</Text>
-              </View>
-              <Text preset="heading" weight="bold" style={{ marginBottom: spacing.xs }}>{content.title}</Text>
-              <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.md }}>
-                Here's what changed in this update
-              </Text>
-              <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator={false}>
-                {content.highlights.map((item, index) => (
-                  <View key={index} style={$bulletRow}>
-                    <Text style={{ color: colors.primary, marginRight: spacing.sm }}>•</Text>
-                    <Text style={{ flex: 1, color: colors.text }} size="sm">{item}</Text>
-                  </View>
-                ))}
-              </ScrollView>
-              <Button title="Got it" onPress={onClose} style={{ marginTop: spacing.lg }} />
-            </View>
-          </TouchableWithoutFeedback>
+    <AppSheet visible={visible} onClose={onClose} scrollable>
+      <View style={$headerRow}>
+        <Text preset="heading" weight="bold">{content.title}</Text>
+        <View style={themed($badge)}>
+          <Text size="xxs" weight="semiBold" style={{ color: colors.primary }}>v{OTA_VERSION}</Text>
         </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+      </View>
+      <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.md }}>
+        Here's what changed in this update
+      </Text>
+      {content.highlights.map((item, index) => (
+        <View key={index} style={$bulletRow}>
+          <Text style={{ color: colors.primary, marginRight: spacing.sm, marginTop: 1 }}>•</Text>
+          <View style={{ flex: 1 }}>
+            <Text size="sm" weight="semiBold" style={{ color: colors.text }}>{item.title}</Text>
+            <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{item.description}</Text>
+          </View>
+        </View>
+      ))}
+      <Button title="Got it" onPress={onClose} style={{ marginTop: spacing.sm }} />
+    </AppSheet>
   )
 }
 
-const $overlay: ThemedStyle<ViewStyle> = () => ({
-  flex: 1,
-  backgroundColor: 'rgba(0,0,0,0.5)',
-  justifyContent: 'center',
+const $headerRow: ViewStyle = {
+  flexDirection: 'row',
   alignItems: 'center',
-  padding: spacing.lg,
-})
-
-const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  backgroundColor: colors.background,
-  borderRadius: 20,
-  padding: spacing.lg,
-  width: '100%',
-  maxWidth: 360,
-})
+  justifyContent: 'space-between',
+  marginBottom: spacing.xxs,
+}
 
 const $badge: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  alignSelf: 'flex-start',
   backgroundColor: colors.primaryBackground,
   paddingHorizontal: spacing.sm,
   paddingVertical: 4,
   borderRadius: 8,
-  marginBottom: spacing.sm,
 })
 
 const $bulletRow: ViewStyle = {
   flexDirection: 'row',
   alignItems: 'flex-start',
-  marginBottom: spacing.sm,
+  marginBottom: spacing.md,
 }
