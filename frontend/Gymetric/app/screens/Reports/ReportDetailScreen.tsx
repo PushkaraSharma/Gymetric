@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View, ViewStyle, TextStyle } from 'react-native'
 import DateTimePickerModal from 'react-native-modal-datetime-picker'
 import Toast from 'react-native-toast-message'
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CalendarRange, EllipsisVertical, FileSpreadsheet, FileText } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
@@ -86,7 +87,7 @@ const ReportDetailScreen = ({ route }: any) => {
   }
 
   const renderBackdrop = useCallback(
-    (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
+    (props: any) => <BlurBackdrop {...props} />,
     [],
   )
 

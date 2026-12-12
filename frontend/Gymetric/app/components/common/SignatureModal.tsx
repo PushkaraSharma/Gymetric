@@ -55,7 +55,7 @@ export const SignatureModal = ({ visible, onClose, onSaved }: Props) => {
                     )}
                 </View>
                 <View style={[themed($actions), { paddingBottom: insets.bottom }]}>
-                    <Button title="Clear" variant="outline" style={{ flex: 1, backgroundColor: colors.surface }} onPress={() => ref.current?.clearSignature()} disabled={saving} />
+                    <Button title="Clear" variant="outline" style={{ flex: 1 }} onPress={() => ref.current?.clearSignature()} disabled={saving} />
                     <Button title="Save" style={{ flex: 1 }} onPress={() => ref.current?.readSignature()} disabled={saving} />
                 </View>
             </View>

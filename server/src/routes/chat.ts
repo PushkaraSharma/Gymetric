@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, count, desc, eq, gte, inArray, isNull, like, lt, ne, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, like, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { members, memberships, messageLogs, users } from "../db/schema.js";
 import { findBranch, findMember, findSettings } from "../db/queries.js";
@@ -16,7 +16,8 @@ type Target = { memberId: string | null; phone: string };
 
 // A thread is every message with the client's id, plus messages from their number that arrived before we matched them.
 const threadWhere = (gymId: string, target: Target): SQL => {
-    const byPhone = like(messageLogs.phone, `%${target.phone}`);
+    // A client saved without a phone must not match every unclaimed message (`like '%'`).
+    const byPhone = target.phone ? like(messageLogs.phone, `%${target.phone}`) : sql`false`;
     const scope = target.memberId
         ? or(eq(messageLogs.memberId, target.memberId), and(isNull(messageLogs.memberId), byPhone))!
         : and(isNull(messageLogs.memberId), byPhone)!;
@@ -221,6 +222,7 @@ export async function chatRoutes(fastify: FastifyInstance) {
         const body = (request.body ?? {}) as { memberId?: string; template?: string };
         const member = await findMember(db, body.memberId, gymId);
         if (!member) return reply.status(404).send({ success: false, message: "Client not found" });
+        if (!member.phoneNumber) return reply.status(400).send({ success: false, message: "This client has no phone number" });
         if (!(body.template && body.template in TEMPLATE_LABELS)) return reply.status(400).send({ success: false, message: "Unknown template" });
         const settings = await whatsappReady(gymId);
         if (!settings) return reply.status(400).send({ success: false, message: "Connect WhatsApp first" });

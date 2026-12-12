@@ -15,6 +15,7 @@ import {
     upgradeMembership,
     editPayment,
     deletePayment,
+    sendPaymentInvoice,
 } from "../controllers/clientController.js";
 import { requirePermission as need } from "../services/access.js";
 
@@ -38,4 +39,5 @@ export async function clientRoutes(fastify: any) {
     // Same paths as CoreWave's invoice edit/delete; a GymKarta bill is a single payment line.
     fastify.patch('/:id/payments/:paymentId', { preHandler: need('clients.edit') }, editPayment);
     fastify.delete('/:id/payments/:paymentId', { preHandler: need('data.delete') }, deletePayment);
+    fastify.post('/:id/payments/:paymentId/send-invoice', { preHandler: need('clients.collect') }, sendPaymentInvoice);
 }

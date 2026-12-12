@@ -23,11 +23,13 @@ const settingsOf = async (gymId: string) => {
         whatsappPhoneNumberId: branchSettings.whatsappPhoneNumberId,
         whatsappSendOnOnboarding: branchSettings.whatsappSendOnOnboarding,
         whatsappSendOnRenewal: branchSettings.whatsappSendOnRenewal,
+        requireClientPhone: branchSettings.requireClientPhone,
     }).from(branchSettings).where(eq(branchSettings.branchId, gymId)).limit(1);
-    if (!row) return { receipt: null, whatsappOn: false, whatsappSend: { onboarding: false, renewal: false } };
-    const { whatsappActive, whatsappPhoneNumberId, whatsappSendOnOnboarding, whatsappSendOnRenewal, ...receipt } = row;
+    if (!row) return { receipt: null, whatsappOn: false, whatsappSend: { onboarding: false, renewal: false }, requireClientPhone: true };
+    const { whatsappActive, whatsappPhoneNumberId, whatsappSendOnOnboarding, whatsappSendOnRenewal, requireClientPhone, ...receipt } = row;
     return {
         receipt,
+        requireClientPhone,
         whatsappOn: !!(whatsappActive && whatsappPhoneNumberId),
         // Same flags the membership controllers check before sending, so the app shows the note only when a message goes out.
         whatsappSend: { onboarding: whatsappSendOnOnboarding !== false, renewal: whatsappSendOnRenewal !== false },
@@ -62,6 +64,7 @@ export const getGymInfo = async (request: any, reply: any) => {
                 // Connected and switched on. With the plan's whatsapp feature, this decides whether the app shows WhatsApp.
                 whatsappOn: settings.whatsappOn,
                 whatsappSend: settings.whatsappSend,
+                requireClientPhone: settings.requireClientPhone,
                 // viewerRole/viewerName kept for app builds released before `viewer`.
                 viewerRole: access?.roleKey === 'owner' ? 'admin' : access?.roleKey ?? 'admin',
                 viewerName,

@@ -1,4 +1,5 @@
-import { Alert, Linking, Platform, Pressable, ScrollView, Share, View, ViewStyle, TextStyle } from 'react-native'
+import { Linking, Platform, Pressable, ScrollView, Share, View, ViewStyle, TextStyle } from 'react-native'
+import { useConfirm } from '@/components/common/ConfirmProvider'
 import React, { useEffect, useRef, useState } from 'react'
 import { useRoute } from '@react-navigation/native'
 import DateTimePickerModal from 'react-native-modal-datetime-picker'
@@ -37,6 +38,7 @@ export const shareInvite = async (invite?: { phone: string; message: string }) =
 
 const StaffFormScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
+  const confirm = useConfirm()
   const existing = useRoute<any>().params?.staff
   const [name, setName] = useState(existing?.name ?? '')
   const [phone, setPhone] = useState(displayPhone(existing?.phone))
@@ -105,14 +107,14 @@ const StaffFormScreen = () => {
       goBack()
       return
     }
-    Alert.alert(
-      'Staff added',
-      `Send ${name.trim().split(' ')[0]} the app link so they can log in with ${formatPhone(phone)}?`,
-      [
-        { text: 'Later', style: 'cancel', onPress: goBack },
-        { text: 'Send on WhatsApp', onPress: async () => { await shareInvite(response.data?.invite); goBack() } },
-      ],
-    )
+    const send = await confirm({
+      title: 'Staff added',
+      message: `Send ${name.trim().split(' ')[0]} the app link so they can log in with ${formatPhone(phone)}?`,
+      confirmText: 'Send on WhatsApp',
+      cancelText: 'Later',
+    })
+    if (send) await shareInvite(response.data?.invite)
+    goBack()
   }
 
   return (

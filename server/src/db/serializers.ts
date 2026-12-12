@@ -168,6 +168,7 @@ export const serializeSettings = (s: SettingsRow, opts: { includeSecrets?: boole
         footerNote: s.receiptFooterNote,
         showGymAddress: s.receiptShowGymAddress,
     }),
+    clients: { requireClientPhone: s.requireClientPhone },
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
 });

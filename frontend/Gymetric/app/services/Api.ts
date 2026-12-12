@@ -255,9 +255,10 @@ export class Api {
 
     if (!response.ok) {
       const message = response?.data?.message ?? "Upload failed";
-      Toast.show({ type: 'error', text1: 'Upload Error', text2: message });
+      Toast.show({ type: 'error', text1: "Couldn't upload the client photo", text2: message });
       return { kind: 'error', message };
     }
+    this.allClients();
     return { kind: 'ok', data: response?.data?.data };
   };
 
@@ -427,10 +428,16 @@ export class Api {
   upgradeOptions = async (clientId: string) => this.apiRequest('get', '/api/client/upgrade/options', undefined, { clientId });
   upgradeMembership = async (body: any) => this.apiRequest('post', '/api/client/upgrade', body);
   // Same paths as CoreWave's invoice edit/delete (a GymKarta bill is one payment line).
-  editPayment = async (clientId: string, paymentId: string, body: { amount: number; method: string; reason: string }) =>
-    this.apiRequest('patch', `/api/client/${clientId}/payments/${paymentId}`, body);
+  editPayment = async (
+    clientId: string,
+    paymentId: string,
+    body: { amount: number; method: string; splits?: { method: string; amount: number }[]; reason: string },
+  ) => this.apiRequest('patch', `/api/client/${clientId}/payments/${paymentId}`, body);
   deletePayment = async (clientId: string, paymentId: string, reason: string) =>
     this.apiRequest('delete', `/api/client/${clientId}/payments/${paymentId}`, undefined, { reason });
+  sendPaymentInvoice = async (clientId: string, paymentId: string) =>
+    this.apiRequest('post', `/api/client/${clientId}/payments/${paymentId}/send-invoice`, {});
+  resendWhatsappLog = async (logId: string) => this.apiRequest('post', `/api/whatsapp/logs/${logId}/resend`, {});
   chatUnread = async () => this.apiRequest('get', '/api/chat/unread');
   chatThreads = async (search?: string) => this.apiRequest('get', '/api/chat/threads', undefined, search ? { search } : undefined);
   // `before` (an older message's `at`) loads the page before it; without it, the newest page.

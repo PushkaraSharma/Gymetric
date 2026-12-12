@@ -11,7 +11,7 @@ export interface ReceiptPdfData {
     signatureUrl?: string | null;
     footerNote?: string | null;
     memberName: string;
-    memberPhone: string;
+    memberPhone?: string | null;
     planName: string;
     startDate: string;
     endDate: string;
@@ -20,8 +20,10 @@ export interface ReceiptPdfData {
     discount?: number;
     balanceDue?: number;
     paymentMethod?: string | null;
+    /** Set when the amount was shared across methods; one "Settled By" line per method. */
+    splits?: { method: string; amount: number }[];
     paidAt?: Date;
-    receiptType: 'Onboarding' | 'Renewal';
+    receiptType: 'Onboarding' | 'Renewal' | 'Membership' | 'Payment';
 }
 
 // GymKarta Indigo + Slate palette (mirrors frontend/Gymetric/app/theme/colors.ts)
@@ -74,7 +76,7 @@ const formatMethod = (method?: string | null) => {
     if (m === 'upi') return 'UPI';
     if (m === 'cash') return 'Cash';
     if (m === 'card') return 'Card';
-    if (m === 'bank' || m === 'bank_transfer') return 'Bank Transfer';
+    if (m === 'bank' || m === 'bank_transfer' || m === 'transfer') return 'Bank Transfer';
     return method.charAt(0).toUpperCase() + method.slice(1);
 };
 
@@ -254,7 +256,11 @@ function drawMembershipTable(doc: PDFKit.PDFDocument, data: ReceiptPdfData, left
     }
     if (data.amountPaid > 0) {
         summary.push({ label: 'Total Amount Paid', value: rupees(data.amountPaid), strong: true });
-        summary.push({ label: `Settled By (${formatMethod(data.paymentMethod)})`, value: rupees(data.amountPaid) });
+        if (data.splits && data.splits.length > 1) {
+            for (const s of data.splits) summary.push({ label: `Settled By (${formatMethod(s.method)})`, value: rupees(s.amount) });
+        } else {
+            summary.push({ label: `Settled By (${formatMethod(data.paymentMethod)})`, value: rupees(data.amountPaid) });
+        }
     }
     if (data.balanceDue && data.balanceDue > 0) {
         summary.push({ label: 'Balance Due', value: rupees(data.balanceDue), strong: true });

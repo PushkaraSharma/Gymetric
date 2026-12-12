@@ -25,6 +25,7 @@ import { validateNextStep } from '@/utils/Helper';
 import { useNavigation } from '@react-navigation/native';
 import { getRenewalStartDate, getRenewalStartDateNote } from '@/utils/renewalStartDate';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
+import { splitsError, splitsMethod, splitsPayload } from '@/components/payments/PaymentMethodSplit';
 
 const RenewMembership = ({ route }: any) => {
     const client = route?.params?.client;
@@ -117,7 +118,7 @@ const RenewMembership = ({ route }: any) => {
             return !duplicateNo && !(form.dependents.length + 1 < selectedMembership?.[0]?.membersAllowed);
         }
         const received = form.amountReceived ?? 0;
-        return received >= 0 && received <= (form.amount || 0);
+        return received >= 0 && received <= (form.amount || 0) && !splitsError(form.splits ?? [], received);
     };
 
     const getMemberships = async () => {
@@ -135,7 +136,9 @@ const RenewMembership = ({ route }: any) => {
 
     const handleRenew = async () => {
         dispatch(setLoading({ loading: true }));
-        const body = { ...form, id: form.primaryDetails?.id, startDate: format(form.startDate, 'yyyy-MM-dd'), planId: selectedMembership?.[0]?._id };
+        const splits = splitsPayload(form.splits ?? []);
+        const method = splitsMethod(form.splits?.length ? form.splits : [{ method: form.method, amount: 0 }]);
+        const body = { ...form, method, splits, id: form.primaryDetails?.id, startDate: format(form.startDate, 'yyyy-MM-dd'), planId: selectedMembership?.[0]?._id };
         const response = await api.renewMembership(body);
         dispatch(setLoading({ loading: false }));
         if (response.kind == 'ok') {
@@ -151,7 +154,8 @@ const RenewMembership = ({ route }: any) => {
                 total: form.amount || 0,
                 discount: form.discount || 0,
                 paid: form.amountReceived || 0,
-                method: form.method,
+                method,
+                splits,
                 paymentId: response.paymentId,
             });
         }

@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useRef } from 'react'
 import { Pressable, View, ViewStyle } from 'react-native'
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
@@ -36,7 +37,7 @@ export const MembersSortSheet = forwardRef<MembersSortSheetRef, Props>(function 
 
   const renderBackdrop = useCallback(
     (props: any) => (
-      <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />
+      <BlurBackdrop {...props} />
     ),
     [],
   )

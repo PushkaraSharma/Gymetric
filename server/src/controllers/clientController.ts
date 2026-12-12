@@ -5,7 +5,7 @@ import { receiptNoFor } from '../utils/receiptNo.js';
 import { db, type Executor } from '../db/client.js';
 import { activities, attendance, biometricDevices, deviceEnrollments, memberships, membershipMembers, membershipPauses, members, messageLogs, packages, payments } from '../db/schema.js';
 import { can } from '../services/access.js';
-import { generateReceiptPdf } from '../services/receiptPdf.js';
+import { receiptForPayment, saveSplits, splitsFor, type PaymentSplitInput } from '../services/paymentReceipt.js';
 import {
     addMembershipMember,
     findBranch,
@@ -20,7 +20,8 @@ import {
     paymentHistoryFor,
 } from '../db/queries.js';
 import { compact, serializeMember, serializeMembership, whatsappConfig, type MemberRow } from '../db/serializers.js';
-import { sendWhatsAppTemplate, logSkippedWhatsApp } from "../services/Whatsapp.js";
+import { sendWhatsAppTemplate, canResendLog, toWhatsAppNumber } from "../services/Whatsapp.js";
+import { hasFeature } from "../services/plan.js";
 import {
     getISTMidnightToday,
     getNowIST,
@@ -38,7 +39,6 @@ import {
 } from "../utils/membershipValidation.js";
 import { syncMembersForMembership, getMembershipStatusFromDates } from "../utils/membershipHelpers.js";
 import { deleteMemberFromDevice, syncMemberDoor, syncMembershipDoor } from "../services/biometric.js";
-import { STALE_WHATSAPP_SKIP_DAYS } from "../utils/Constants.js";
 import { cache, getCacheKey, invalidateClientCaches } from "../utils/cache.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -47,6 +47,7 @@ interface OnboardingBody {
     dependents?: any[];
     planId: string;
     method: string;
+    splits?: PaymentSplitInput[];
     paymentReceived?: boolean;
     amountReceived?: number;
     startDate?: string;
@@ -61,6 +62,7 @@ interface RenewalBody {
     amount?: number;
     discount?: number;
     method: string;
+    splits?: PaymentSplitInput[];
     paymentReceived?: boolean;
     amountReceived?: number;
     dependents: any[];
@@ -88,16 +90,32 @@ const ACTIVE_LIKE = ['active', 'trial', 'expired', 'trial_expired'];
 const toDate = (value: unknown) => (value === undefined || value === null || value === '' ? undefined : new Date(value as any));
 const toInt = (value: unknown) => (value === undefined || value === null || value === '' ? undefined : Math.round(Number(value)));
 
+// Blank phones are stored as NULL so several clients without one don't collide on the unique (branch, phone) index.
+const cleanPhone = (value: unknown) => {
+    const phone = String(value ?? '').trim();
+    return phone || null;
+};
+
+// Every client in `people` needs a phone unless the gym turned the requirement off (Settings > Client preferences).
+const checkPhones = async (gymId: string, people: any[]) => {
+    const settings = await findSettings(db, gymId);
+    if (settings?.requireClientPhone === false) return;
+    if (people.some((p) => p && !p.clientId && !cleanPhone(p.phoneNumber))) {
+        throw new HttpError(400, { success: false, message: 'Phone number is required' });
+    }
+};
+
 // Client fields the app may send; anything else in the body is ignored, as the Mongoose schema did.
 const memberFields = (details: any = {}): Partial<MemberInsert> => compact({
     name: details.name,
-    phoneNumber: details.phoneNumber,
+    phoneNumber: cleanPhone(details.phoneNumber) ?? undefined,
     age: toInt(details.age),
     birthday: toDate(details.birthday),
     anniversaryDate: toDate(details.anniversaryDate),
     onboardingPurpose: details.onboardingPurpose,
     gender: details.gender,
-    profilePicture: details.profilePicture,
+    // Only uploaded URLs; a phone's local file:// path is useless to every other device.
+    profilePicture: /^https?:\/\//.test(details.profilePicture ?? '') ? details.profilePicture : undefined,
 }) as Partial<MemberInsert>;
 
 const insertMember = async (exec: Executor, gymId: string, details: any, extra: Partial<MemberInsert> = {}) => {
@@ -106,7 +124,7 @@ const insertMember = async (exec: Executor, gymId: string, details: any, extra: 
         ...memberFields(details),
         ...extra,
         name: details?.name,
-        phoneNumber: details?.phoneNumber,
+        phoneNumber: cleanPhone(details?.phoneNumber),
         branchId: gymId,
     } as MemberInsert).returning();
     return row;
@@ -122,6 +140,27 @@ const addActivity = (exec: Executor, values: Omit<typeof activities.$inferInsert
     return exec.insert(activities).values({ ...rest, branchId: gymId });
 };
 
+// A payment can be shared across methods (half cash, half UPI). Splits must cover the whole amount;
+// with more than one method the payment's own method is `Split`, with one it is just that method.
+const resolveMethod = (method: string | undefined, rawSplits: unknown, amount: number) => {
+    if (!Array.isArray(rawSplits) || rawSplits.length === 0) return { method: method || 'Cash', splits: undefined };
+    const splits: PaymentSplitInput[] = rawSplits
+        .map((s: any) => ({ method: String(s?.method ?? '').trim(), amount: Math.round(Number(s?.amount)) }))
+        .filter((s) => s.amount > 0);
+    if (splits.some((s) => !s.method || !Number.isFinite(s.amount))) {
+        throw new HttpError(400, { success: false, message: 'Each split needs a method and an amount' });
+    }
+    if (new Set(splits.map((s) => s.method.toLowerCase())).size !== splits.length) {
+        throw new HttpError(400, { success: false, message: 'Each method can be used once in a split' });
+    }
+    const sum = splits.reduce((total, s) => total + s.amount, 0);
+    if (Math.abs(sum - amount) >= 1) {
+        throw new HttpError(400, { success: false, message: `Split amounts add up to ₹${sum}, not ₹${Math.round(amount)}` });
+    }
+    if (splits.length === 1) return { method: splits[0].method, splits: undefined };
+    return { method: 'Split', splits };
+};
+
 // Adds the unpaid part of a sale to the balance and records what was received.
 const applyPayment = async (
     exec: Executor,
@@ -131,12 +170,14 @@ const applyPayment = async (
     method: string,
     membershipId: string,
     collectedByUserId?: string,
+    rawSplits?: unknown,
 ) => {
     const balanceDue = totalAmount - amountReceived;
     const updated = await updateMember(exec, client.id, { balance: (client.balance || 0) + balanceDue });
 
     let paymentId: string | null = null;
     if (amountReceived > 0) {
+        const resolved = resolveMethod(method, rawSplits, amountReceived);
         const remarks = balanceDue > 0
             ? `Partial payment (₹${amountReceived} of ₹${totalAmount})`
             : 'Membership';
@@ -148,12 +189,13 @@ const applyPayment = async (
             memberId: client.id,
             membershipId,
             amount: amountReceived,
-            method,
+            method: resolved.method,
             paidAt: new Date(),
             type: 'membership',
             remarks,
             collectedByUserId,
         });
+        await saveSplits(exec, paymentId, resolved.splits);
     }
     return { member: updated, paymentId };
 };
@@ -164,8 +206,13 @@ const sendError = (request: FastifyRequest, reply: FastifyReply, error: any, lab
     return reply.status(500).send({ success: false, error: error.message });
 };
 
-// Last visit and fingerprint state change on every door punch, so they stay out of the cached list.
-const liveClientFields = async (gymId: string) => {
+// Last visit and fingerprint state change on every door punch, so they stay out of the cached list and expire sooner.
+type LiveFields = { lastCheckin: Map<string, Date | null>; fingerprint: Map<string, string | null> };
+const LIVE_FIELDS_TTL_SECONDS = 30;
+const liveClientFields = async (gymId: string): Promise<LiveFields> => {
+    const cacheKey = getCacheKey('client_live', gymId);
+    const cached = cache.get(cacheKey) as LiveFields | undefined;
+    if (cached) return cached;
     const [visits, enrollments] = await Promise.all([
         db.select({ memberId: attendance.memberId, last: max(attendance.punchedAt) }).from(attendance)
             .where(and(eq(attendance.branchId, gymId), eq(attendance.status, 'granted'), isNotNull(attendance.memberId)))
@@ -174,10 +221,12 @@ const liveClientFields = async (gymId: string) => {
             .innerJoin(biometricDevices, eq(biometricDevices.id, deviceEnrollments.deviceId))
             .where(and(eq(biometricDevices.branchId, gymId), eq(biometricDevices.isActive, true), isNotNull(deviceEnrollments.memberId))),
     ]);
-    return {
+    const live: LiveFields = {
         lastCheckin: new Map(visits.map((v) => [v.memberId as string, v.last])),
         fingerprint: new Map(enrollments.map((e) => [e.memberId as string, e.status])),
     };
+    cache.set(cacheKey, live, LIVE_FIELDS_TTL_SECONDS);
+    return live;
 };
 
 export const getAllClients = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -196,7 +245,6 @@ export const getAllClients = async (request: FastifyRequest, reply: FastifyReply
                 // Mongo sorted names by raw bytes (uppercase before lowercase); "C" collation keeps that order.
                 .orderBy(sql`${members.name} collate "C"`);
 
-            const pauses = await pausesFor(db, rows.flatMap((r) => (r.membership ? [r.membership.id] : [])));
             clients = rows.map(({ member, membership, planType }) => compact({
                 _id: member.id,
                 name: member.name,
@@ -210,10 +258,6 @@ export const getAllClients = async (request: FastifyRequest, reply: FastifyReply
                     planName: membership.planName,
                     planType: planType ?? undefined,
                     status: membership.status,
-                    pauseHistory: (pauses.get(membership.id) ?? []).map((p) => compact({
-                        _id: p.id, startedAt: p.startedAt, endedAt: p.endedAt, days: p.days, reason: p.reason,
-                    })),
-                    totalPausedDays: membership.totalPausedDays,
                 }) : undefined,
                 balance: member.balance,
                 role: member.role,
@@ -242,6 +286,7 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
         const { primaryDetails, dependents = [], planId, method, paymentReceived, amountReceived, startDate } = request.body;
+        await checkPhones(gymId, [primaryDetails, ...dependents]);
 
         const result = await db.transaction(async (tx) => {
             const plan = await findPackage(tx, planId);
@@ -315,7 +360,7 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
                 activeMembershipId: activeRef ?? null,
                 upcomingMembershipId: upcomingRef ?? null,
             });
-            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, newAssignedMembership.id, userId, request.body.splits);
 
             await addActivity(tx, {
                 gymId,
@@ -331,48 +376,19 @@ export const onBoarding = async (request: FastifyRequest<{ Body: OnboardingBody 
             return { primaryClient: savedPrimary, plan, customStartDate, endDate, today, paymentResult, paymentId };
         });
 
-        const { primaryClient, plan, customStartDate, endDate, today, paymentResult, paymentId } = result;
+        const { primaryClient, plan, customStartDate, endDate, paymentResult, paymentId } = result;
         const settings = await findSettings(db, gymId);
-        const staleCutoff = addUtcDays(today, -STALE_WHATSAPP_SKIP_DAYS);
-        if (settings?.whatsappActive && settings.whatsappSendOnOnboarding !== false) {
+        if (primaryClient.phoneNumber && settings?.whatsappActive && settings.whatsappSendOnOnboarding !== false) {
             const withReceipt = settings.whatsappSendReceipt !== false && paymentResult.received > 0;
             const templateName = withReceipt ? "onboarding_with_receipt" : "onboarding";
-            if (customStartDate < staleCutoff) {
-                await logSkippedWhatsApp(gymId, primaryClient.id, templateName, 'Skipped: membership start date is older than 7 days');
-            } else {
-                const gymInfo = await findBranch(db, gymId);
-                const params = [primaryClient.name, gymInfo?.name || 'Gym', plan.planName, formatShortDate(customStartDate), formatShortDate(endDate)];
-                const send = async () => {
-                    const doc = withReceipt
-                        ? {
-                              buffer: await generateReceiptPdf({
-                                  invoiceNo: paymentId ? receiptNoFor(paymentId) : undefined,
-                                  gymName: gymInfo?.name || 'Gym',
-                                  gymAddress: gymInfo?.address,
-                                  gymPhone: gymInfo?.contactNumber,
-                                  gymGstin: gymInfo?.gstin,
-                                  showGymAddress: settings.receiptShowGymAddress,
-                                  logoUrl: settings.receiptLogo || gymInfo?.logo,
-                                  signatureUrl: settings.receiptSignature,
-                                  footerNote: settings.receiptFooterNote,
-                                  memberName: primaryClient.name,
-                                  memberPhone: primaryClient.phoneNumber,
-                                  planName: plan.planName,
-                                  startDate: formatShortDate(customStartDate),
-                                  endDate: formatShortDate(endDate),
-                                  amountPaid: paymentResult.received,
-                                  totalAmount: plan.price,
-                                  balanceDue: primaryClient.balance,
-                                  paymentMethod: (request.body as any)?.paymentMethod,
-                                  receiptType: 'Onboarding',
-                              }),
-                              filename: `Receipt-${primaryClient.name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
-                          }
-                        : undefined;
-                    await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id }, doc);
-                };
-                send().catch((e) => console.error('Onboarding WhatsApp error:', e?.message ?? e));
-            }
+            const gymInfo = await findBranch(db, gymId);
+            const params = [primaryClient.name, gymInfo?.name || 'Gym', plan.planName, formatShortDate(customStartDate), formatShortDate(endDate)];
+            const send = async () => {
+                const receipt = withReceipt && paymentId ? await receiptForPayment(paymentId, gymId, 'Onboarding') : null;
+                const doc = receipt ? { buffer: receipt.buffer, filename: receipt.filename } : undefined;
+                await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id, paymentId }, doc);
+            };
+            send().catch((e) => console.error('Onboarding WhatsApp error:', e?.message ?? e));
         }
 
         invalidateClientCaches(gymId);
@@ -422,6 +438,7 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
         const { id, planId, startDate, method, paymentReceived, amountReceived, dependents = [] } = request.body;
+        await checkPhones(gymId, dependents);
 
         const result = await db.transaction(async (tx) => {
             const primaryClient = await findMember(tx, id, gymId);
@@ -482,7 +499,7 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
                 withRefs = await updateMember(tx, primaryClient.id, { upcomingMembershipId: renewedMembership.id });
             }
 
-            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId);
+            const { member: savedPrimary, paymentId } = await applyPayment(tx, withRefs, amount, paymentResult.received, method, renewedMembership.id, userId, request.body.splits);
 
             await addActivity(tx, {
                 gymId,
@@ -503,7 +520,7 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
         const { primaryClient, plan, newStartDate, newEndDate, membershipId, paymentResult, paymentId } = result;
         await syncMembershipDoor(membershipId);
         const settings = await findSettings(db, gymId);
-        if (settings?.whatsappActive && settings.whatsappSendOnRenewal !== false) {
+        if (primaryClient.phoneNumber && settings?.whatsappActive && settings.whatsappSendOnRenewal !== false) {
             const gymInfo = await findBranch(db, gymId);
             const withReceipt = settings.whatsappSendReceipt !== false && paymentResult.received > 0;
             const templateName = withReceipt ? "renewal_complete_with_receipt" : "renewal_complete";
@@ -512,33 +529,9 @@ export const renewMembership = async (request: FastifyRequest<{ Body: RenewalBod
                 ? [primaryClient.name, gymInfo?.name || 'Gym', plan.planName, formatShortDate(newStartDate), formatShortDate(newEndDate)]
                 : [primaryClient.name, plan.planName, formatShortDate(newStartDate), formatShortDate(newEndDate)];
             const send = async () => {
-                const doc = withReceipt
-                    ? {
-                          buffer: await generateReceiptPdf({
-                              invoiceNo: paymentId ? receiptNoFor(paymentId) : undefined,
-                              gymName: gymInfo?.name || 'Gym',
-                              gymAddress: gymInfo?.address,
-                              gymPhone: gymInfo?.contactNumber,
-                              gymGstin: gymInfo?.gstin,
-                              showGymAddress: settings.receiptShowGymAddress,
-                              logoUrl: settings.receiptLogo || gymInfo?.logo,
-                              signatureUrl: settings.receiptSignature,
-                              footerNote: settings.receiptFooterNote,
-                              memberName: primaryClient.name,
-                              memberPhone: primaryClient.phoneNumber,
-                              planName: plan.planName,
-                              startDate: formatShortDate(newStartDate),
-                              endDate: formatShortDate(newEndDate),
-                              amountPaid: paymentResult.received,
-                              totalAmount: plan.price,
-                              balanceDue: primaryClient.balance,
-                              paymentMethod: (request.body as any)?.paymentMethod,
-                              receiptType: 'Renewal',
-                          }),
-                          filename: `Receipt-${primaryClient.name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
-                      }
-                    : undefined;
-                await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id }, doc);
+                const receipt = withReceipt && paymentId ? await receiptForPayment(paymentId, gymId, 'Renewal') : null;
+                const doc = receipt ? { buffer: receipt.buffer, filename: receipt.filename } : undefined;
+                await sendWhatsAppTemplate(`91${primaryClient.phoneNumber}`, templateName, params, whatsappConfig(settings), gymInfo?.name, { gymId, clientId: primaryClient.id, paymentId }, doc);
             };
             send().catch((e) => console.error('Renewal WhatsApp error:', e?.message ?? e));
         }
@@ -554,7 +547,7 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
     try {
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
-        const { clientId, amount, method, date, remarks } = request.body as any;
+        const { clientId, amount, method, splits, date, remarks } = request.body as any;
 
         const { saved: client, paymentId } = await db.transaction(async (tx) => {
             if (!amount || amount <= 0) throw new HttpError(400, { success: false, error: 'Amount must be greater than 0.' });
@@ -567,18 +560,20 @@ export const collectPayment = async (request: FastifyRequest, reply: FastifyRepl
             }
 
             const paymentDate = date ? new Date(date) : new Date();
+            const resolved = resolveMethod(method, splits, amount);
             const paymentId = randomUUID();
             await tx.insert(payments).values({
                 id: paymentId,
                 branchId: gymId,
                 memberId: found.id,
                 amount,
-                method,
+                method: resolved.method,
                 paidAt: paymentDate,
                 remarks: remarks || 'Balance collection',
                 type: 'balance_collection',
                 collectedByUserId: userId,
             });
+            await saveSplits(tx, paymentId, resolved.splits);
             const saved = await updateMember(tx, found.id, { balance: found.balance - amount });
 
             await addActivity(tx, {
@@ -628,7 +623,7 @@ export const editPayment = async (request: FastifyRequest, reply: FastifyReply) 
         const gymId = (request.user as any).gymId;
         const userId = (request.user as any).userId as string;
         const { id, paymentId } = request.params as { id: string; paymentId: string };
-        const body = (request.body ?? {}) as { amount?: number; method?: string; date?: string; reason?: string };
+        const body = (request.body ?? {}) as { amount?: number; method?: string; splits?: PaymentSplitInput[]; date?: string; reason?: string };
         const amount = Math.round(Number(body.amount));
         const reason = String(body.reason ?? '').trim();
         if (!Number.isFinite(amount) || amount <= 0) return reply.status(400).send({ success: false, message: 'Amount must be more than 0' });
@@ -644,18 +639,26 @@ export const editPayment = async (request: FastifyRequest, reply: FastifyReply) 
             if ((client.balance ?? 0) + delta < 0) {
                 throw new HttpError(400, { success: false, message: `This is ${rupees(-delta)} more than the client owes` });
             }
+            // A new method or split list replaces the old splits; an amount-only edit of a split payment keeps them,
+            // so they must still add up.
+            const changesMethod = body.splits !== undefined || (!!body.method && body.method !== 'Split');
+            const existingSplits = changesMethod ? undefined : (await splitsFor(tx, [payment.id])).get(payment.id);
+            const resolved = changesMethod
+                ? resolveMethod(body.method, body.splits, amount)
+                : resolveMethod(payment.method ?? undefined, existingSplits, amount);
             await tx.update(payments).set({
                 amount,
-                method: body.method || payment.method,
+                method: resolved.method,
                 ...(paidAt ? { paidAt } : {}),
             }).where(eq(payments.id, payment.id));
+            await saveSplits(tx, payment.id, resolved.splits);
             const [member] = await moveBalance(tx, client.id, delta);
             await addActivity(tx, {
                 gymId,
                 actorUserId: userId,
                 type: 'PAYMENT',
                 title: 'Payment edited',
-                description: `${rupees(payment.amount)} ${payment.method ?? ''} changed to ${rupees(amount)} ${body.method || payment.method || ''} (${reason})`.replace(/\s+/g, ' '),
+                description: `${rupees(payment.amount)} ${payment.method ?? ''} changed to ${rupees(amount)} ${resolved.method} (${reason})`.replace(/\s+/g, ' '),
                 amount,
                 memberId: client.id,
                 date: new Date(),
@@ -703,6 +706,52 @@ export const deletePayment = async (request: FastifyRequest, reply: FastifyReply
         return sendError(request, reply, error, 'Delete Payment Error');
     }
 };
+
+// Sends a recorded payment's invoice on WhatsApp (CoreWave's "send invoice"): the `payment_invoice` template with
+// the receipt PDF as its document header. Waits for Meta's answer so the app can say whether it went.
+export const sendPaymentInvoice = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+        const gymId = (request.user as any).gymId;
+        const userId = (request.user as any).userId as string;
+        const { id, paymentId } = request.params as { id: string; paymentId: string };
+        const client = await findMember(db, id, gymId);
+        if (!client) return reply.status(404).send({ success: false, message: 'Client not found' });
+        if (!client.phoneNumber) return reply.status(400).send({ success: false, message: 'This client has no phone number' });
+        if (!(await hasFeature(gymId, 'whatsapp'))) {
+            return reply.status(403).send({ success: false, code: 'upgrade_required', feature: 'whatsapp', message: 'WhatsApp is not on your plan' });
+        }
+        const settings = await findSettings(db, gymId);
+        if (!settings?.whatsappActive) return reply.status(400).send({ success: false, message: 'Connect WhatsApp in Settings first' });
+
+        const [payment] = await db.select({ id: payments.id }).from(payments)
+            .where(and(eq(payments.id, String(paymentId)), eq(payments.branchId, gymId), eq(payments.memberId, client.id)))
+            .limit(1);
+        if (!payment) return reply.status(404).send({ success: false, message: 'Payment not found' });
+        const receipt = await receiptForPayment(payment.id, gymId);
+        if (!receipt) return reply.status(404).send({ success: false, message: 'Payment not found' });
+
+        const log = await sendWhatsAppTemplate(
+            toWhatsAppNumber(client.phoneNumber), 'payment_invoice', [client.name], whatsappConfig(settings), '',
+            { gymId, clientId: client.id, sentByUserId: userId, paymentId: payment.id },
+            { buffer: receipt.buffer, filename: receipt.filename },
+        );
+        if (!log || log.status === 'failed' || log.status === 'skipped') {
+            return reply.status(502).send({ success: false, message: log?.errorMessage || log?.summary || 'WhatsApp did not accept the message', data: messageStatus(log) });
+        }
+        return reply.send({ success: true, data: messageStatus(log) });
+    } catch (error: any) {
+        return sendError(request, reply, error, 'Send Invoice Error');
+    }
+};
+
+const messageStatus = (log: typeof messageLogs.$inferSelect | undefined) => log ? compact({
+    logId: log.id,
+    template: log.template,
+    status: log.status,
+    errorMessage: log.errorMessage ?? (log.status === 'skipped' ? log.summary : undefined),
+    sentAt: log.sentAt,
+    canResend: canResendLog(log),
+}) : undefined;
 
 // Upgrade keeps the start date and gives the whole price of the current plan as credit,
 // so the client pays only the difference. Same plan type and seats; trials cannot be upgraded.
@@ -1083,9 +1132,18 @@ export const getClientActivity = async (request: FastifyRequest, reply: FastifyR
             db.select().from(activities)
                 .where(and(eq(activities.branchId, gymId), eq(activities.memberId, member.id)))
                 .orderBy(desc(activities.date)).limit(50),
-            db.select().from(messageLogs)
-                .where(and(eq(messageLogs.branchId, gymId), eq(messageLogs.memberId, member.id)))
-                .orderBy(desc(messageLogs.sentAt)).limit(50),
+            // Only automated template sends; chat messages belong in the WhatsApp inbox, not the activity feed.
+            // Clients without a phone number have no WhatsApp activity.
+            member.phoneNumber
+                ? db.select().from(messageLogs)
+                    .where(and(
+                        eq(messageLogs.branchId, gymId),
+                        eq(messageLogs.memberId, member.id),
+                        eq(messageLogs.direction, 'out'),
+                        isNotNull(messageLogs.template),
+                    ))
+                    .orderBy(desc(messageLogs.sentAt)).limit(50)
+                : Promise.resolve([]),
         ]);
 
         const timeline = [
@@ -1108,6 +1166,8 @@ export const getClientActivity = async (request: FastifyRequest, reply: FastifyR
                 date: m.sentAt,
                 status: m.status,
                 errorMessage: m.errorMessage,
+                logId: m.id,
+                canResend: canResendLog(m),
             })),
         ].sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
@@ -1126,13 +1186,17 @@ export const updateClient = async (request: any, reply: any) => {
         if (!existing) {
             return reply.status(404).send({ success: false, message: 'Client not found' });
         }
-        const client = await updateMember(db, existing.id, memberFields({ name, phoneNumber, age, birthday, gender }));
+        // Sent as empty means "remove the phone"; left out means "keep it".
+        if (phoneNumber !== undefined) await checkPhones(gymId, [{ phoneNumber }]);
+        const client = await updateMember(db, existing.id, {
+            ...memberFields({ name, age, birthday, gender }),
+            ...(phoneNumber !== undefined ? { phoneNumber: cleanPhone(phoneNumber) } : {}),
+        });
 
         invalidateClientCaches(gymId);
         return reply.send({ success: true, data: await memberDoc(db, client) });
     } catch (error: any) {
-        request.log.error(error);
-        return reply.status(500).send({ success: false, error: error.message });
+        return sendError(request, reply, error);
     }
 };
 
@@ -1178,6 +1242,18 @@ export const getClientById = async (request: any, reply: any) => {
             paymentHistoryFor(db, client.id),
         ]);
 
+        // Latest WhatsApp send per payment (receipt at sale time, or an invoice sent later), so the payment row can
+        // show whether it went and offer a resend.
+        const paymentIds = paymentHistory.map((p: any) => p._id as string);
+        const logs = paymentIds.length
+            ? await db.select().from(messageLogs)
+                .where(and(eq(messageLogs.branchId, gymId), inArray(messageLogs.paymentId, paymentIds)))
+                .orderBy(desc(messageLogs.sentAt))
+            : [];
+        const lastByPayment = new Map<string, typeof messageLogs.$inferSelect>();
+        for (const log of logs) if (log.paymentId && !lastByPayment.has(log.paymentId)) lastByPayment.set(log.paymentId, log);
+        const paymentsWithStatus = paymentHistory.map((p: any) => compact({ ...p, lastMessage: messageStatus(lastByPayment.get(p._id)) }));
+
         const membershipHistory = history.map(({ membership: m }) => compact({
             _id: m.id,
             startDate: m.startDate,
@@ -1189,7 +1265,7 @@ export const getClientById = async (request: any, reply: any) => {
 
         return reply.send({
             success: true,
-            data: serializeMember(client, { activeMembership, upcomingMembership, membershipHistory, paymentHistory }),
+            data: serializeMember(client, { activeMembership, upcomingMembership, membershipHistory, paymentHistory: paymentsWithStatus }),
         });
     } catch (error: any) {
         request.log.error(error);

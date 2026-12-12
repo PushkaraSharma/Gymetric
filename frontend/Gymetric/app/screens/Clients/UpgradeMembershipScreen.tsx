@@ -93,7 +93,7 @@ const UpgradeMembershipScreen = ({ route }: any) => {
         )
       ) : (
         <>
-          <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             <View style={themed($card)}>
               <Text size="xxs" weight="semiBold" style={{ color: colors.textDim, letterSpacing: 0.8 }} text="CURRENT PLAN" />
               <Text weight="bold" size="md" style={{ marginTop: 4 }} text={context.current.planName} />

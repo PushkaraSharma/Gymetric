@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react'
 import { View, ViewStyle } from 'react-native'
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check, Crown, MessageCircle, Phone } from 'lucide-react-native'
 import { Text } from '@/components/Text'
@@ -30,7 +31,7 @@ export function PremiumSheet() {
   }, [request])
 
   const renderBackdrop = useCallback(
-    (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
+    (props: any) => <BlurBackdrop {...props} />,
     [],
   )
 
@@ -89,7 +90,7 @@ export function PremiumSheet() {
                 <Button
                   title="Call us"
                   variant="outline"
-                  icon={<Phone size={18} color={colors.text} />}
+                  icon={<Phone size={18} color={colors.primary} />}
                   onPress={() => contactSales({ gymName: gym?.name, feature, channel: 'call' })}
                 />
                 <Button

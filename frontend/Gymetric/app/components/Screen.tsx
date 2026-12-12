@@ -209,6 +209,7 @@ function ScreenWithScrolling(props: ScreenProps) {
     <KeyboardAwareScrollView
       bottomOffset={keyboardBottomOffset}
       {...{ keyboardShouldPersistTaps, scrollEnabled, ref }}
+      keyboardDismissMode="on-drag"
       {...ScrollViewProps}
       onLayout={(e) => {
         onLayout(e)

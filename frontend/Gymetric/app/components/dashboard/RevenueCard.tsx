@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Pressable, View, ViewStyle, TextStyle, Modal, TouchableWithoutFeedback } from 'react-native'
+import { Pressable, View, ViewStyle, TextStyle } from 'react-native'
+import { AppSheet } from '@/components/common/AppSheet'
 import { LinearGradient } from 'expo-linear-gradient'
 import { MotiView } from 'moti'
 import { TrendingUp, TrendingDown, Wallet, Info, ChevronRight } from 'lucide-react-native'
@@ -10,7 +11,6 @@ import { Text } from '@/components/Text'
 interface RevenueCardProps {
   value: number
   trend: number | null
-  retentionRate?: number
   avgRevenuePerMember?: number
   todayCollection?: number
   onPress?: () => void
@@ -20,10 +20,10 @@ interface RevenueCardProps {
   stats?: { label: string; value: string }[]
 }
 
-export function RevenueCard({ value, trend, retentionRate, avgRevenuePerMember, todayCollection, onPress, label = 'REVENUE THIS MONTH', footerLabel = 'View breakdown', stats }: RevenueCardProps) {
+export function RevenueCard({ value, trend, avgRevenuePerMember, todayCollection, onPress, label = 'REVENUE THIS MONTH', footerLabel = 'View breakdown', stats }: RevenueCardProps) {
   const { themed, theme: { colors, spacing } } = useAppTheme()
   const { palette } = colors
-  const [tooltipVisible, setTooltipVisible] = useState<'retention' | 'avgMember' | null>(null)
+  const [tooltipVisible, setTooltipVisible] = useState<'avgMember' | null>(null)
   const trendText = `${trend != null && trend >= 0 ? '+' : ''}${trend}% vs same days last month`
 
   return (
@@ -69,7 +69,7 @@ export function RevenueCard({ value, trend, retentionRate, avgRevenuePerMember, 
                 </View>
               ))}
             </View>
-          ) : (todayCollection !== undefined || retentionRate !== undefined || avgRevenuePerMember !== undefined) && (
+          ) : (todayCollection !== undefined || avgRevenuePerMember !== undefined) && (
             <View style={[themed($statsRow), { marginTop: spacing.sm }]}>
               {todayCollection !== undefined && (
                 <View style={themed($statItem)}>
@@ -77,22 +77,8 @@ export function RevenueCard({ value, trend, retentionRate, avgRevenuePerMember, 
                   <Text style={themed($statLabel)} text="Today" />
                 </View>
               )}
-              {retentionRate !== undefined && (
-                <View style={[themed($statItem), themed($statBorder)]}>
-                  <View style={$statHeader}>
-                    <Text style={themed($statValue)} text={`${retentionRate}%`} />
-                    <Pressable
-                      onPress={(e) => { e.stopPropagation?.(); setTooltipVisible('retention') }}
-                      style={{ marginLeft: 4 }}
-                    >
-                      <Info size={12} color="rgba(255,255,255,0.7)" />
-                    </Pressable>
-                  </View>
-                  <Text style={themed($statLabel)} text="Retention" />
-                </View>
-              )}
               {avgRevenuePerMember !== undefined && (
-                <View style={[themed($statItem)]}>
+                <View style={[themed($statItem), todayCollection !== undefined && $statDivider]}>
                   <View style={$statHeader}>
                     <Text style={themed($statValue)} text={`₹${Math.round(avgRevenuePerMember).toLocaleString('en-IN')}`} />
                     <Pressable
@@ -111,33 +97,13 @@ export function RevenueCard({ value, trend, retentionRate, avgRevenuePerMember, 
         </MotiView>
       </Pressable>
 
-      {/* Retention Tooltip */}
-      <Modal transparent visible={tooltipVisible === 'retention'} animationType="fade" onRequestClose={() => setTooltipVisible(null)}>
-        <TouchableWithoutFeedback onPress={() => setTooltipVisible(null)}>
-          <View style={$tooltipOverlay}>
-            <View style={themed($tooltipBox)}>
-              <Text weight="bold" style={{ color: colors.text, marginBottom: spacing.sm }}>30-day renewal rate</Text>
-              <Text size="sm" style={{ color: colors.textDim, lineHeight: 20 }}>
-                Of memberships that ended in the last 30 days, the share of those members who are now active, on a future plan, or already assigned a newer membership.
-              </Text>
-            </View>
-          </View>
-        </TouchableWithoutFeedback>
-      </Modal>
-
       {/* Avg Revenue Per Member Tooltip */}
-      <Modal transparent visible={tooltipVisible === 'avgMember'} animationType="fade" onRequestClose={() => setTooltipVisible(null)}>
-        <TouchableWithoutFeedback onPress={() => setTooltipVisible(null)}>
-          <View style={$tooltipOverlay}>
-            <View style={themed($tooltipBox)}>
-              <Text weight="bold" style={{ color: colors.text, marginBottom: spacing.sm }}>Average ticket this month</Text>
-              <Text size="sm" style={{ color: colors.textDim, lineHeight: 20 }}>
-                Average collected per paying member this month.
-              </Text>
-            </View>
-          </View>
-        </TouchableWithoutFeedback>
-      </Modal>
+      <AppSheet visible={tooltipVisible === 'avgMember'} onClose={() => setTooltipVisible(null)}>
+        <Text weight="bold" style={{ color: colors.text, marginBottom: spacing.sm }}>Average ticket this month</Text>
+        <Text size="sm" style={{ color: colors.textDim, lineHeight: 20 }}>
+          Average collected per paying member this month.
+        </Text>
+      </AppSheet>
     </>
   )
 }
@@ -167,11 +133,7 @@ const $trendBadge: ViewStyle = { flexDirection: 'row', alignItems: 'center', bac
 const $trendText: ThemedStyle<TextStyle> = ({ typography }) => ({ color: '#FFFFFF', marginLeft: 4, fontWeight: typography.medium, fontSize: 12 })
 const $statsRow: ThemedStyle<ViewStyle> = () => ({ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 12, paddingVertical: 10 })
 const $statItem: ThemedStyle<ViewStyle> = () => ({ flex: 1, alignItems: 'center' })
-const $statBorder: ThemedStyle<ViewStyle> = () => ({ borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.2)' })
 const $statValue: ThemedStyle<TextStyle> = ({ typography }) => ({ color: '#FFFFFF', fontSize: 16, fontWeight: typography.bold })
 const $statLabel: ThemedStyle<TextStyle> = () => ({ color: 'rgba(255,255,255,0.7)', fontSize: 10, marginTop: 2 })
 const $statHeader: ViewStyle = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }
-const $tooltipOverlay: ViewStyle = { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }
-const $tooltipBox: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({ backgroundColor: colors.background, borderRadius: 16, padding: spacing.lg, maxWidth: 320 })
-
 const $statDivider: ViewStyle = { borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }

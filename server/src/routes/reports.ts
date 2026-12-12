@@ -5,6 +5,7 @@ import { attendance, memberships, membershipPauses, members, payments, staff, st
 import { hasPlanFeature, requirePermission, upgradeRequired } from "../services/access.js";
 import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
 import type { Feature } from "../utils/plans.js";
+import { splitsFor } from "../services/paymentReceipt.js";
 
 type Column = { key: string; label: string; type?: "text" | "money" | "date" | "datetime" | "number" };
 type Report = { title: string; columns: Column[]; rows: Record<string, unknown>[]; summary: { label: string; value: string | number; money?: boolean }[] };
@@ -33,6 +34,7 @@ const sum = (values: (number | null | undefined)[]) => values.reduce<number>((to
 
 async function daybook(gymId: string, from: Date, to: Date): Promise<Report> {
     const rows = await db.select({
+        id: payments.id,
         paidAt: payments.paidAt,
         name: members.name,
         phone: members.phoneNumber,
@@ -47,8 +49,15 @@ async function daybook(gymId: string, from: Date, to: Date): Promise<Report> {
         .leftJoin(users, eq(users.id, payments.collectedByUserId))
         .where(and(eq(payments.branchId, gymId), gte(payments.paidAt, from), lt(payments.paidAt, to)))
         .orderBy(desc(payments.paidAt));
+    // A split payment adds each part to its own method's total.
+    const splits = await splitsFor(db, rows.filter((r) => r.method === "Split").map((r) => r.id));
     const byMethod = new Map<string, number>();
-    for (const row of rows) byMethod.set(row.method || "Other", (byMethod.get(row.method || "Other") ?? 0) + (row.amount ?? 0));
+    const add = (method: string, amount: number) => byMethod.set(method, (byMethod.get(method) ?? 0) + amount);
+    for (const row of rows) {
+        const parts = splits.get(row.id);
+        if (parts) parts.forEach((p) => add(p.method, p.amount));
+        else add(row.method || "Other", row.amount ?? 0);
+    }
     return {
         title: "Day book",
         columns: [
@@ -64,7 +73,7 @@ async function daybook(gymId: string, from: Date, to: Date): Promise<Report> {
             name: r.name,
             phone: r.phone,
             type: r.type === "balance_collection" ? "Balance" : r.remarks?.startsWith("Upgrade") ? "Upgrade" : "Membership",
-            method: r.method || "Other",
+            method: splits.get(r.id)?.map((p) => `${p.method} ${p.amount}`).join(" + ") || r.method || "Other",
             collectedBy: r.collectedBy || r.collectorPhone || "",
             amount: r.amount ?? 0,
         })),

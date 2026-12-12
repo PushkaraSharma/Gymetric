@@ -19,7 +19,7 @@ import CollectPaymentModal from './CollectPaymentModal'
 import { ThemedStyle } from '@/theme/types'
 import { spacing } from '@/theme/spacing'
 import {
-    Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight, Wallet, MoreHorizontal, EllipsisVertical, Trash2,
+    Calendar, Pause, Play, Pencil, RefreshCw, Receipt, Activity, TrendingUp, ChevronRight, Wallet, MoreHorizontal, EllipsisVertical, Trash2, RotateCw,
     type LucideIcon,
 } from 'lucide-react-native'
 import { Header } from '@/components/Header'
@@ -28,9 +28,13 @@ import { whatsappStatusLabel, whatsappTemplateLabel } from '@/utils/whatsappLabe
 import { LinearGradient } from 'expo-linear-gradient'
 import { useFeatures, usePermissions } from '@/utils/permissions'
 import EditPaymentModal from './EditPaymentModal'
+import { PaymentDetailSheet } from '@/components/payments/PaymentDetailSheet'
+import { tonalColors } from '@/components/Button'
 import { FingerprintCard } from '@/components/biometric/FingerprintCard'
 import { formatPhone } from '@/utils/Helper'
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { membershipStatusTheme } from '@/utils/membershipStatusTheme'
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 type SheetItem = { key: string; label: string; Icon: LucideIcon; danger?: boolean; onPress: () => void }
@@ -61,7 +65,8 @@ const groupOf = (item: any): ActivityGroup => {
 }
 
 const ClientDetails = ({ route }: any) => {
-    const { theme: { colors }, themed, isDark } = useAppTheme()
+    const { theme, themed, isDark } = useAppTheme()
+    const { colors } = theme
 
     const [client, setClient] = useState<{ [key: string]: any } | null>(null)
     const [membershipDays, setMembershipDays] = useState<{ total: number, remain: number, used: number, progress: number, endDate: string, leftLabel: string, started: boolean }>({ total: 0, remain: 0, used: 0, progress: 0, endDate: '-', leftLabel: '', started: true })
@@ -77,8 +82,12 @@ const ClientDetails = ({ route }: any) => {
     const [activeTab, setActiveTab] = useState<'Payments' | 'Activity' | 'History'>('Payments')
     const [activityGroup, setActivityGroup] = useState<ActivityGroup>('All')
     const [editingPayment, setEditingPayment] = useState<any>(null)
+    const [viewingPaymentId, setViewingPaymentId] = useState<string | null>(null)
+    const [resendingId, setResendingId] = useState<string | null>(null)
     const can = usePermissions()
     const has = useFeatures()
+    const canResendWhatsApp = has('whatsapp') && (can('whatsapp.chat') || can('whatsapp.settings'))
+    const tonal = tonalColors(theme, isDark)
     // In-app chat needs WhatsApp on the plan and chat access; otherwise WhatsApp opens on the phone.
     const inAppChat = has('whatsapp') && can('whatsapp.chat')
     const canFixPayments = can('clients.edit') || can('data.delete')
@@ -202,6 +211,19 @@ const ClientDetails = ({ route }: any) => {
         client?.paymentHistory?.slice().sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()) || [],
         [client?.paymentHistory]
     )
+    // By id, so the open invoice picks up the new WhatsApp status after a send refetches the client.
+    const viewingPayment = useMemo(
+        () => (viewingPaymentId ? sortedPayments.find((p: any) => p._id === viewingPaymentId) ?? null : null),
+        [sortedPayments, viewingPaymentId],
+    )
+
+    const resendMessage = async (logId: string) => {
+        setResendingId(logId)
+        const response = await api.resendWhatsappLog(logId)
+        setResendingId(null)
+        if (response.kind === 'ok') Toast.show({ type: 'success', text1: 'Message sent again' })
+        clientInfo()
+    }
 
     // Chips only for groups that actually appear in this client's feed (CoreWave's activity filters).
     const activityGroups = useMemo(() => {
@@ -223,7 +245,7 @@ const ClientDetails = ({ route }: any) => {
         sheetRef.current?.present()
     }
     const renderBackdrop = useCallback(
-        (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
+        (props: any) => <BlurBackdrop {...props} />,
         [],
     )
     const renderBackground = useCallback(
@@ -245,26 +267,17 @@ const ClientDetails = ({ route }: any) => {
     const canEditPlan = can('clients.edit') && canEdit
 
     // Status from the plan's own dates, so it never says Active on a plan that has ended.
-    const statusPill = (() => {
-        const grey = { bg: colors.palette.slate100, text: colors.textDim }
-        const indigo = { bg: colors.palette.indigo100, text: colors.primary }
-        if (!displayMembership) return { label: 'No plan', ...grey }
-        if (isPaused) return { label: 'Paused', ...indigo }
-        if (ended) return { label: client?.membershipStatus?.startsWith('trial') ? 'Trial ended' : 'Expired', ...grey }
-        if (!membershipDays.started) return { label: 'Upcoming', ...indigo }
-        if (client?.membershipStatus === 'trial') return { label: 'Trial', ...indigo }
-        return { label: 'Active', bg: colors.activeBg, text: colors.activeTxt }
-    })()
-
-    // Indigo wash for a live plan, plain grey once it has ended.
-    const cardGradient: [string, string, string] = ended
-        ? (isDark ? [colors.border, colors.surface, colors.surface] : [colors.palette.slate100, colors.surface, colors.surface])
-        : (isDark ? ['#3730A3', '#312E81', colors.surface] : [colors.palette.indigo200, colors.palette.indigo100, colors.surface])
-
-    const barColor = ended ? colors.palette.slate400
-        : isPaused || !membershipDays.started ? colors.primary
-        : membershipDays.remain <= 7 ? colors.warning
-        : colors.success
+    const statusTheme = membershipStatusTheme({
+        status: client?.membershipStatus,
+        hasPlan: !!displayMembership,
+        paused: isPaused,
+        ended,
+        started: membershipDays.started,
+        daysLeft: membershipDays.remain,
+    }, isDark)
+    const statusPill = { label: statusTheme.label, bg: statusTheme.pillBg, text: statusTheme.pillText }
+    const cardGradient: [string, string, string] = [...statusTheme.gradient, colors.surface]
+    const barColor = statusTheme.bar
 
     const renew = () => client?.upcomingMembership
         ? Toast.show({ type: 'info', text1: 'Already has an upcoming plan' })
@@ -353,6 +366,14 @@ const ClientDetails = ({ route }: any) => {
             />
 
             <CollectPaymentModal visible={showCollectModal} onClose={() => setShowCollectModal(false)} client={client} onSuccess={clientInfo} />
+            <PaymentDetailSheet
+                visible={!!viewingPayment}
+                onClose={() => setViewingPaymentId(null)}
+                client={client}
+                payment={viewingPayment}
+                onEdit={canFixPayments ? (payment) => { setViewingPaymentId(null); setEditingPayment(payment) } : undefined}
+                onChanged={clientInfo}
+            />
             <EditPaymentModal
                 visible={!!editingPayment}
                 onClose={() => setEditingPayment(null)}
@@ -364,7 +385,7 @@ const ClientDetails = ({ route }: any) => {
             />
             <ImagePreviewModal visible={showImagePreview} imageUrl={client?.profilePicture} onClose={() => setShowImagePreview(false)} />
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
                 {/* Top card: who they are, how to reach them, money at a glance */}
                 <View style={[themed($heroCard), { margin: spacing.md }]}>
                     <LinearGradient
@@ -380,7 +401,7 @@ const ClientDetails = ({ route }: any) => {
                             </Pressable>
                             <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text weight="bold" size="md" numberOfLines={1} style={{ color: '#FFFFFF' }}>{client?.name}</Text>
-                                <Text size="xs" style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 18 }} numberOfLines={1}>{formatPhone(client?.phoneNumber)}</Text>
+                                <Text size="xs" style={{ color: 'rgba(255,255,255,0.85)', lineHeight: 18 }} numberOfLines={1}>{client?.phoneNumber ? formatPhone(client.phoneNumber) : 'No phone number'}</Text>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: 6, flexWrap: 'wrap' }}>
                                     <View style={[themed($statusPill), { backgroundColor: statusPill.bg }]}>
                                         <View style={[themed($statusDot), { backgroundColor: statusPill.text }]} />
@@ -399,23 +420,23 @@ const ClientDetails = ({ route }: any) => {
                         </View>
                     </LinearGradient>
 
-                    <View style={themed($contactRow)}>
-                        <Pressable onPress={() => callNumber(client?.phoneNumber)} style={themed($contactBtn)} accessibilityRole="button" accessibilityLabel="Call client">
-                            <Ionicons name="call-outline" size={16} color={colors.primary} />
-                            <Text size="xs" weight="semiBold" style={{ color: colors.primary }}>Call</Text>
+                    {client?.phoneNumber ? <View style={themed($contactRow)}>
+                        <Pressable onPress={() => callNumber(client?.phoneNumber)} style={[themed($contactBtn), { backgroundColor: tonal.background }]} accessibilityRole="button" accessibilityLabel="Call client">
+                            <Ionicons name="call-outline" size={16} color={tonal.text} />
+                            <Text size="xs" weight="semiBold" style={{ color: tonal.text }}>Call</Text>
                         </Pressable>
                         <Pressable
                             onPress={() => inAppChat
                                 ? navigate('WhatsApp Chat', { memberId: client?._id, name: client?.name, phone: client?.phoneNumber })
                                 : openWhatsAppChat(client?.phoneNumber)}
-                            style={themed($contactBtn)}
+                            style={[themed($contactBtn), { backgroundColor: colors.success + '1F' }]}
                             accessibilityRole="button"
                             accessibilityLabel="Message on WhatsApp"
                         >
                             <Ionicons name="logo-whatsapp" size={16} color={colors.success} />
                             <Text size="xs" weight="semiBold" style={{ color: colors.success }}>WhatsApp</Text>
                         </Pressable>
-                    </View>
+                    </View> : null}
 
                     <View style={themed($statsRow)}>
                         <View style={themed($statBox)}>
@@ -437,17 +458,21 @@ const ClientDetails = ({ route }: any) => {
 
                 {/* One main action, picked by what the client needs */}
                 {canCollect || can('clients.renew') ? (
-                    <View style={{ paddingHorizontal: spacing.md, gap: spacing.xs, marginBottom: spacing.md }}>
+                    <View style={{ paddingHorizontal: spacing.md, flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
                         {canCollect ? (
-                            <Pressable style={themed($primaryBtn)} onPress={() => setShowCollectModal(true)} accessibilityRole="button">
+                            <Pressable style={[themed($primaryBtn), { flex: 1 }]} onPress={() => setShowCollectModal(true)} accessibilityRole="button">
                                 <Wallet size={18} color={colors.white} />
-                                <Text weight="semiBold" style={{ color: colors.white }}>Collect {rupees(client?.balance ?? 0)}</Text>
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: colors.white, flexShrink: 1 }}>Collect {rupees(client?.balance ?? 0)}</Text>
                             </Pressable>
                         ) : null}
                         {can('clients.renew') ? (
-                            <Pressable style={themed(canCollect ? $secondaryBtn : $primaryBtn)} onPress={renew} accessibilityRole="button">
-                                <RefreshCw size={18} color={canCollect ? colors.primary : colors.white} />
-                                <Text weight="semiBold" style={{ color: canCollect ? colors.primary : colors.white }}>Renew membership</Text>
+                            <Pressable
+                                style={[themed(canCollect ? $tonalBtn : $primaryBtn), { flex: 1, backgroundColor: canCollect ? tonal.background : colors.primary }]}
+                                onPress={renew}
+                                accessibilityRole="button"
+                            >
+                                <RefreshCw size={18} color={canCollect ? tonal.text : colors.white} />
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: canCollect ? tonal.text : colors.white }}>Renew</Text>
                             </Pressable>
                         ) : null}
                     </View>
@@ -478,7 +503,7 @@ const ClientDetails = ({ route }: any) => {
                                 <Text size="xxs" style={{ color: colors.textDim, flex: 1, lineHeight: 18 }}>
                                     {formatDate(displayMembership.startDate, 'd MMM yyyy')} – {formatDate(displayMembership.endDate, 'd MMM yyyy')}
                                 </Text>
-                                <Text size="xxs" weight="medium" style={{ color: ended ? colors.textDim : barColor, lineHeight: 18 }}>{isPaused ? 'Paused' : membershipDays.leftLabel}</Text>
+                                <Text size="xxs" weight="medium" style={{ color: statusTheme.pillText, lineHeight: 18 }}>{isPaused ? 'Paused' : membershipDays.leftLabel}</Text>
                             </View>
                             <View style={themed($progressTrack)}>
                                 <View style={[themed($progressFill), { width: `${(membershipDays.progress || 0) * 100}%`, backgroundColor: barColor }]} />
@@ -541,13 +566,15 @@ const ClientDetails = ({ route }: any) => {
                         <>
                             {sortedPayments.length ? <View style={themed($listCard)}>{sortedPayments.map((payment: any, index: number) => {
                                 const isPartial = payment?.remarks?.includes('Partial')
+                                const method = payment?.splits?.length > 1 ? payment.splits.map((s: any) => s.method).join(' + ') : payment?.method
+                                const receiptFailed = payment?.lastMessage?.status === 'failed'
                                 return (
                                     <Pressable
                                         key={payment?._id ?? index}
                                         style={[themed($listRow), index > 0 && themed($listRowDivider)]}
-                                        onPress={canFixPayments ? () => setEditingPayment(payment) : undefined}
-                                        disabled={!canFixPayments}
-                                        accessibilityHint={canFixPayments ? 'Edit or delete this payment' : undefined}
+                                        onPress={() => setViewingPaymentId(payment._id)}
+                                        accessibilityRole="button"
+                                        accessibilityHint="Open the invoice"
                                     >
                                         <View style={[themed($rowIcon), { backgroundColor: colors.primaryBackground }]}>
                                             <Receipt size={16} color={colors.primary} />
@@ -555,12 +582,15 @@ const ClientDetails = ({ route }: any) => {
                                         <View style={{ flex: 1, marginLeft: spacing.sm }}>
                                             <Text weight="medium" size="xs">{payment?.remarks ?? 'Membership'}</Text>
                                             <Text size="xxs" style={{ color: colors.textDim }}>
-                                                {formatDate(payment?.date, 'dd MMM yyyy')} · {payment?.method}
+                                                {formatDate(payment?.date, 'dd MMM yyyy')} · {method}
                                                 {isPartial ? ' · Partial' : ''}
                                             </Text>
+                                            {receiptFailed ? (
+                                                <Text size="xxs" weight="medium" style={{ color: colors.error, marginTop: 2 }} text="WhatsApp receipt failed" />
+                                            ) : null}
                                         </View>
                                         <Text weight="semiBold">{rupees(payment?.amount)}</Text>
-                                        {canFixPayments ? <ChevronRight size={16} color={colors.textDim} style={{ marginLeft: 4 }} /> : null}
+                                        <ChevronRight size={16} color={colors.textDim} style={{ marginLeft: 4 }} />
                                     </Pressable>
                                 )
                             })}</View> : (
@@ -607,14 +637,29 @@ const ClientDetails = ({ route }: any) => {
                                     <View style={{ flex: 1, marginLeft: spacing.sm }}>
                                         <Text weight="medium" size="xs">{isWhatsApp ? whatsappActivityTitle(item) : item.title}</Text>
                                         {item.description && <Text size="xxs" style={{ color: colors.textDim }}>{item.description}</Text>}
-                                        {/* {isWhatsApp && waStatus === 'failed' && item.errorMessage ? (
+                                        {isWhatsApp && waStatus === 'failed' && item.errorMessage ? (
                                             <Text size="xxs" style={{ color: colors.error, marginTop: 2 }}>{item.errorMessage}</Text>
-                                        ) : null} */}
+                                        ) : null}
                                         <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }}>{formatDate(item.date, 'dd MMM yyyy · HH:mm')}</Text>
                                     </View>
                                     {isWhatsApp && waStatus ? (
-                                        <View style={{ backgroundColor: waColors.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
-                                            <Text size="xxs" weight="semiBold" style={{ color: waColors.text }}>{whatsappStatusLabel(waStatus)}</Text>
+                                        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                                            <View style={{ backgroundColor: waColors.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                                                <Text size="xxs" weight="semiBold" style={{ color: waColors.text }}>{whatsappStatusLabel(waStatus)}</Text>
+                                            </View>
+                                            {item.canResend && canResendWhatsApp ? (
+                                                <Pressable
+                                                    onPress={() => resendMessage(item.logId)}
+                                                    disabled={resendingId === item.logId}
+                                                    style={[themed($resendChip), { backgroundColor: tonal.background }]}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel="Send this message again"
+                                                    hitSlop={6}
+                                                >
+                                                    <RotateCw size={12} color={tonal.text} />
+                                                    <Text size="xxs" weight="semiBold" style={{ color: tonal.text }} text={resendingId === item.logId ? 'Sending…' : 'Retry'} />
+                                                </Pressable>
+                                            ) : null}
                                         </View>
                                     ) : null}
                                 </View>
@@ -680,6 +725,15 @@ const ClientDetails = ({ route }: any) => {
 
 export default ClientDetails
 
+const $resendChip: ThemedStyle<ViewStyle> = () => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+})
+
 const $iconBtn: ThemedStyle<ViewStyle> = () => ({
     width: 40,
     height: 40,
@@ -721,7 +775,7 @@ const $contactRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
     padding: spacing.sm,
 })
 
-const $contactBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+const $contactBtn: ThemedStyle<ViewStyle> = () => ({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -729,8 +783,6 @@ const $contactBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
     gap: 6,
     height: 40,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
 })
 
 const $statsRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
@@ -762,16 +814,13 @@ const $primaryBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
     backgroundColor: colors.primary,
 })
 
-const $secondaryBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+const $tonalBtn: ThemedStyle<ViewStyle> = () => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     height: 48,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
 })
 
 const $smallBtn: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

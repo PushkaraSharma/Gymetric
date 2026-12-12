@@ -127,6 +127,7 @@ function Chats() {
           renderItem={({ item }) => <ThreadRow thread={item} />}
           contentContainerStyle={{ paddingHorizontal: spacing.md, paddingBottom: 100 }}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false) }} tintColor={colors.primary} />}
           ListEmptyComponent={
             <View style={{ alignItems: 'center', marginTop: 56, paddingHorizontal: spacing.lg }}>

@@ -1,15 +1,26 @@
 import axios from 'axios';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { messageLogs } from '../db/schema.js';
-import { validId } from '../db/queries.js';
+import { findSettings, validId } from '../db/queries.js';
+import { whatsappConfig } from '../db/serializers.js';
+import { HttpError } from '../utils/httpError.js';
+import { receiptForPayment } from './paymentReceipt.js';
 import { graphErrorFromAxios } from '../utils/whatsappStatus.js';
 import { hasFeature } from './plan.js';
 
 const IMAGE_HEADER_TEMPLATES = new Set(['onboarding']);
 const TEXT_HEADER_TEMPLATES = new Set(['renewal', 'renewal_complete', 'expired']);
-const DOCUMENT_HEADER_TEMPLATES = new Set(['onboarding_with_receipt', 'renewal_complete_with_receipt']);
+const DOCUMENT_HEADER_TEMPLATES = new Set(['onboarding_with_receipt', 'renewal_complete_with_receipt', 'payment_invoice']);
 
-type LogContext = { gymId: string; clientId?: string; sentByUserId?: string };
+type LogContext = {
+    gymId: string;
+    clientId?: string;
+    sentByUserId?: string;
+    paymentId?: string | null;
+    // Set when a failed send is being retried: its log row is rewritten instead of adding a new row.
+    retryLogId?: string;
+};
 type DocumentHeader = { buffer: Buffer; filename: string };
 
 // Readable text of a template send, stored as the log body so chats show a sentence instead of raw values.
@@ -26,6 +37,7 @@ export const templateText = (templateName: string, params: (string | number | nu
         case 'renewal_complete_with_receipt':
             return `Your membership has been renewed at ${b}. Plan: ${c}. Valid ${d} – ${e}.`;
         case 'expired': return `Hi ${a}, your ${b} membership expired on ${c}.`;
+        case 'payment_invoice': return `Hello ${a}, here is your invoice.`;
         default: return params.join(', ');
     }
 };
@@ -58,6 +70,23 @@ const insertLog = (values: Omit<typeof messageLogs.$inferInsert, 'branchId' | 'm
     }).returning();
 };
 
+type LogValues = Omit<typeof messageLogs.$inferInsert, 'branchId' | 'memberId'>;
+
+// One row per invoice: a retry overwrites the failed row (new result, new attempt number) rather than adding another.
+const saveSend = (logContext: LogContext, values: LogValues) => {
+    if (!logContext.retryLogId) return insertLog({ ...values, gymId: logContext.gymId, clientId: logContext.clientId });
+    return db.update(messageLogs).set({
+        ...values,
+        providerMessageId: values.providerMessageId ?? null,
+        errorCode: values.errorCode ?? null,
+        errorMessage: values.errorMessage ?? null,
+        sentAt: new Date(),
+        statusUpdatedAt: new Date(),
+        updatedAt: new Date(),
+        attempts: sql`${messageLogs.attempts} + 1`,
+    }).where(and(eq(messageLogs.id, logContext.retryLogId), eq(messageLogs.branchId, logContext.gymId))).returning();
+};
+
 export const toWhatsAppNumber = (phone: string) => {
     const digits = phone.replace(/\D/g, '');
     return digits.length === 10 ? `91${digits}` : digits;
@@ -86,15 +115,20 @@ export const sendWhatsAppTemplate = async (
     const body = templateText(templateName, bodyParams);
     // Automatic messages (welcome, renewal, expiry, reminders) all pass here; each send costs money, so the plan is checked.
     if (!logContext?.gymId) return;
-    if (!(await hasFeature(logContext.gymId, 'whatsapp'))) {
-        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, "Skipped: WhatsApp is not on this gym's plan");
-    }
-    if (blockedRecipient(to)) {
-        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, TEST_SKIP_REASON);
-    }
-    if (IMAGE_HEADER_TEMPLATES.has(templateName) && !whatsapp?.headerImageUrl) {
-        return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, 'Skipped: welcome image is not uploaded');
-    }
+    const skip = async (reason: string) => {
+        if (!logContext.retryLogId) return logSkippedWhatsApp(logContext.gymId, logContext.clientId || '', templateName, reason, logContext.paymentId);
+        const [row] = await saveSend(logContext, { template: templateName, status: 'skipped', summary: reason, paymentId: logContext.paymentId ?? null });
+        return row;
+    };
+    if (!(await hasFeature(logContext.gymId, 'whatsapp'))) return skip("Skipped: WhatsApp is not on this gym's plan");
+    if (!to.replace(/\D/g, '') || toWhatsAppNumber(to).length < 11) return skip('Skipped: no phone number');
+    if (blockedRecipient(to)) return skip(TEST_SKIP_REASON);
+    if (IMAGE_HEADER_TEMPLATES.has(templateName) && !whatsapp?.headerImageUrl) return skip('Skipped: welcome image is not uploaded');
+    const resendable = {
+        templateParams: bodyParams.map((p) => String(p ?? '')),
+        headerText: headerText || null,
+        paymentId: logContext.paymentId ?? null,
+    };
     try {
         const url = `https://graph.facebook.com/v22.0/${whatsapp?.phoneNumberId}/messages`;
         const components = [];
@@ -142,11 +176,10 @@ export const sendWhatsAppTemplate = async (
             headers: { Authorization: `Bearer ${whatsapp?.accessToken}` }
         });
 
-        const [log] = await insertLog({
-            gymId: logContext.gymId,
-            clientId: logContext.clientId,
+        const [log] = await saveSend(logContext, {
             phone: to,
             template: templateName,
+            ...resendable,
             body,
             status: 'queued',
             summary,
@@ -157,11 +190,10 @@ export const sendWhatsAppTemplate = async (
     } catch (error: any) {
         console.error("WhatsApp Error:", error.response?.data || error.message);
         const { errorCode, errorMessage } = graphErrorFromAxios(error);
-        const [log] = await insertLog({
-            gymId: logContext.gymId,
-            clientId: logContext.clientId,
+        const [log] = await saveSend(logContext, {
             phone: to,
             template: templateName,
+            ...resendable,
             body,
             status: 'failed',
             summary,
@@ -229,7 +261,8 @@ export const logSkippedWhatsApp = async (
     gymId: string,
     clientId: string,
     templateName: string,
-    reason: string
+    reason: string,
+    paymentId?: string | null,
 ) => {
     const [log] = await insertLog({
         gymId,
@@ -237,6 +270,36 @@ export const logSkippedWhatsApp = async (
         template: templateName,
         status: 'skipped',
         summary: reason,
+        paymentId: paymentId ?? null,
     });
     return log;
+};
+
+/** Whether a template send can be repeated: document templates need the payment to rebuild the receipt. */
+export const canResendLog = (log: Pick<typeof messageLogs.$inferSelect, 'status' | 'template' | 'phone' | 'templateParams' | 'paymentId'>) =>
+    log.status === 'failed' && !!log.template && !!log.phone && !!log.templateParams &&
+    (!DOCUMENT_HEADER_TEMPLATES.has(log.template) || !!log.paymentId);
+
+/** Sends a failed template message again with the same params, and updates that message's log row. */
+export const resendWhatsAppLog = async (logId: string, gymId: string, sentByUserId?: string) => {
+    const id = validId(logId);
+    if (!id) throw new HttpError(404, { success: false, message: 'Message not found' });
+    const [log] = await db.select().from(messageLogs).where(and(eq(messageLogs.id, id), eq(messageLogs.branchId, gymId))).limit(1);
+    if (!log) throw new HttpError(404, { success: false, message: 'Message not found' });
+    if (!canResendLog(log)) throw new HttpError(400, { success: false, message: "This message can't be sent again" });
+    const settings = await findSettings(db, gymId);
+    if (!settings?.whatsappActive) throw new HttpError(400, { success: false, message: 'WhatsApp is not connected' });
+    const receipt = DOCUMENT_HEADER_TEMPLATES.has(log.template!) ? await receiptForPayment(log.paymentId!, gymId) : null;
+    if (DOCUMENT_HEADER_TEMPLATES.has(log.template!) && !receipt) {
+        throw new HttpError(400, { success: false, message: 'The payment for this receipt was deleted' });
+    }
+    return sendWhatsAppTemplate(
+        log.phone!,
+        log.template!,
+        log.templateParams ?? [],
+        whatsappConfig(settings),
+        log.headerText ?? '',
+        { gymId, clientId: log.memberId ?? undefined, sentByUserId, paymentId: log.paymentId, retryLogId: log.id },
+        receipt ? { buffer: receipt.buffer, filename: receipt.filename } : undefined,
+    );
 };

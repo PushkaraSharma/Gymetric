@@ -19,18 +19,20 @@ import SelectMembership from './ClientMembership/SelectMembership'
 import MembershipPayment from './ClientMembership/MembershipPayment'
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { DEVICE_WIDTH } from '@/utils/Constants'
-import { alreadyExists } from '@/utils/Helper'
+import { alreadyExists, phoneOk } from '@/utils/Helper'
 import { differenceInYears, format } from 'date-fns'
 import { useAppTheme } from '@/theme/context'
 import { incrementActionAndReview } from '@/services/storeReviewService'
 import { trackEvent, AnalyticsEvents } from '@/services/analyticsService'
 import { spacing } from '@/theme/spacing'
 import { useNavigation } from '@react-navigation/native'
+import { splitsError, splitsMethod, splitsPayload } from '@/components/payments/PaymentMethodSplit'
 
 const CreateClient = () => {
     const dispatch = useAppDispatch()
     const loader = useAppSelector(selectLoading)
     const gymInfo = useAppSelector(selectGymInfo)
+    const requirePhone = gymInfo?.requireClientPhone !== false
     const { theme: { colors } } = useAppTheme()
 
     const Steps = ["Personal Info", "Membership", "Payment"] as STEPS[]
@@ -64,13 +66,13 @@ const CreateClient = () => {
 
     const validateSteps = () => {
         if (currentStep === 'Personal Info') {
-            return memberships.length > 0 && !!form.primaryDetails?.name && form.primaryDetails?.phoneNumber?.length === 10 && validNumber
+            return memberships.length > 0 && !!form.primaryDetails?.name && phoneOk(form.primaryDetails?.phoneNumber, requirePhone) && validNumber
         }
         if (currentStep === 'Membership') {
             return !!selectedMembership?.[0] && !duplicateNo && !(form.dependents.length + 1 < selectedMembership?.[0]?.membersAllowed)
         }
         const received = form.amountReceived ?? 0
-        return received >= 0 && received <= (form.amount || 0)
+        return received >= 0 && received <= (form.amount || 0) && !splitsError(form.splits ?? [], received)
     }
 
     const handleForm = (field: string, value: any, scope: 'root' | 'primaryDetails' = 'root') => {
@@ -93,7 +95,7 @@ const CreateClient = () => {
 
     const moveStep = (direction: "next" | "prev") => {
         if (currentStep === 'Membership' && direction === 'next') {
-            const invalidDependent = form.dependents.find(dep => !dep.name?.trim() || !(dep.phoneNumber.length === 10))
+            const invalidDependent = form.dependents.find(dep => !dep.name?.trim() || !phoneOk(dep.phoneNumber, requirePhone))
             if (invalidDependent) {
                 Toast.show({ type: 'error', text1: 'Incomplete dependent details' })
                 return
@@ -136,12 +138,16 @@ const CreateClient = () => {
 
     const handleCreate = async () => {
         dispatch(setLoading({ loading: true }))
+        const splits = splitsPayload(form.splits ?? [])
         const body = {
             ...form,
+            method: splitsMethod(form.splits?.length ? form.splits : [{ method: form.method, amount: 0 }]),
+            splits,
             startDate: format(form.startDate, 'yyyy-MM-dd'),
             planId: selectedMembership?.[0]?._id,
             primaryDetails: {
                 ...form.primaryDetails,
+                profilePicture: undefined,
                 birthday: form.primaryDetails.birthday ? format(form.primaryDetails.birthday, 'yyyy-MM-dd') : null,
                 anniversaryDate: form.primaryDetails.anniversaryDate ? format(form.primaryDetails.anniversaryDate, 'yyyy-MM-dd') : null,
             }
@@ -149,9 +155,9 @@ const CreateClient = () => {
         const response = await api.createClient(body)
 
         if (response.kind == 'ok') {
-            if (form.primaryDetails.profilePicture) {
-                await api.uploadClientProfilePicture(response.data._id, form.primaryDetails.profilePicture)
-            }
+            const photo = form.primaryDetails.profilePicture
+            // Uploading can take seconds on gym Wi-Fi; the client already exists, so don't hold the owner here.
+            if (photo) api.uploadClientProfilePicture(response.data._id, photo)
             dispatch(setLoading({ loading: false }))
             trackEvent(AnalyticsEvents.CLIENT_ADDED)
             incrementActionAndReview()
@@ -166,7 +172,8 @@ const CreateClient = () => {
                 total: form.amount || 0,
                 discount: form.discount || 0,
                 paid: form.amountReceived || 0,
-                method: form.method,
+                method: body.method,
+                splits,
             })
         } else {
             dispatch(setLoading({ loading: false }))
@@ -201,6 +208,7 @@ const CreateClient = () => {
                     style={{ flex: 1 }}
                     contentContainerStyle={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xl }}
                     keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag"
                     showsVerticalScrollIndicator={false}
                 >
                     {currentStep === 'Personal Info' ? (

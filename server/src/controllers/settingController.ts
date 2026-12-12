@@ -103,6 +103,22 @@ export const setReceiptSettings = async (request: any, reply: any) => {
     }
 };
 
+// Client preferences (admin panel and app Settings): whether a client can be saved without a phone number.
+export const setClientSettings = async (request: any, reply: any) => {
+    try {
+        const gymId = request.user.gymId;
+        const { requireClientPhone } = request.body || {};
+        if (typeof requireClientPhone !== 'boolean') {
+            return reply.status(400).send({ success: false, message: 'requireClientPhone must be true or false' });
+        }
+        const settings = await upsertSettings(gymId, { requireClientPhone });
+        return reply.status(200).send({ success: true, data: serializeSettings(settings).clients });
+    } catch (error: any) {
+        request.log.error(error);
+        return reply.status(500).send({ success: false, error: error.message });
+    }
+};
+
 export const getSettings = async (request: any, reply: any) => {
     try {
         const gymId = request.user.gymId;
@@ -110,7 +126,7 @@ export const getSettings = async (request: any, reply: any) => {
         if (!settings) {
             return reply.status(200).send({
                 success: true,
-                data: { hasWhatsappConfigured: false }
+                data: { hasWhatsappConfigured: false, clients: { requireClientPhone: true } }
             });
         }
         return reply.status(200).send({
