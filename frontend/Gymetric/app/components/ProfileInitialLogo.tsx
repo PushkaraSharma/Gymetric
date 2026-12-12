@@ -1,4 +1,5 @@
-import { View, ViewStyle, TextStyle, ImageStyle, Image } from 'react-native'
+import { View, ViewStyle, TextStyle, ImageStyle } from 'react-native'
+import { Image } from 'expo-image'
 import React from 'react'
 import { useAppTheme } from '@/theme/context';
 import { Text } from './Text';
@@ -21,7 +22,10 @@ const ProfileInitialLogo = React.memo(({ name, size = 50, imageUrl, sideMargin =
                 <Image
                     source={{ uri: imageUrl }}
                     style={$image(size)}
-                    resizeMode="cover"
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={imageUrl}
+                    transition={120}
                 />
             ) : (
                 <Text style={themed($text)} size='md'>{getInitials(name)}</Text>
