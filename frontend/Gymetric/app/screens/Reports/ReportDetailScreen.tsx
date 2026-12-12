@@ -163,7 +163,13 @@ const ReportDetailScreen = ({ route }: any) => {
         onCancel={() => setPicking(null)}
       />
 
-      <BottomSheetModal ref={sheetRef} enableDynamicSizing backdropComponent={renderBackdrop} handleIndicatorStyle={{ backgroundColor: colors.border }}>
+      <BottomSheetModal
+        ref={sheetRef}
+        enableDynamicSizing
+        backdropComponent={renderBackdrop}
+        backgroundStyle={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
+        handleIndicatorStyle={{ backgroundColor: colors.border }}
+      >
         <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>
           <Text weight="semiBold" size="lg" text={title} />
           <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.sm }} text={`${label(range.from)} – ${label(range.to)}`} />

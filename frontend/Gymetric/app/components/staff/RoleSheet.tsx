@@ -45,6 +45,7 @@ export const RoleSheet = forwardRef<RoleSheetRef, Props>(function RoleSheet({ ro
       enableDynamicSizing
       maxDynamicContentSize={560}
       backdropComponent={renderBackdrop}
+      backgroundStyle={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
       handleIndicatorStyle={{ backgroundColor: colors.border }}
     >
       <BottomSheetScrollView contentContainerStyle={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>

@@ -70,7 +70,13 @@ export const MembersFilterSheet = forwardRef<MembersFilterSheetRef, Props>(funct
   }
 
   return (
-    <BottomSheetModal ref={sheetRef} enableDynamicSizing backdropComponent={renderBackdrop} handleIndicatorStyle={{ backgroundColor: colors.border }}>
+    <BottomSheetModal
+      ref={sheetRef}
+      enableDynamicSizing
+      backdropComponent={renderBackdrop}
+      backgroundStyle={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
+      handleIndicatorStyle={{ backgroundColor: colors.border }}
+    >
       <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md, maxHeight: 520 }}>
         {planPickerOpen ? (
           <>
