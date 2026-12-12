@@ -48,7 +48,13 @@ export const MembersSortSheet = forwardRef<MembersSortSheetRef, Props>(function 
   }
 
   return (
-    <BottomSheetModal ref={sheetRef} enableDynamicSizing backdropComponent={renderBackdrop} handleIndicatorStyle={{ backgroundColor: colors.border }}>
+    <BottomSheetModal
+      ref={sheetRef}
+      enableDynamicSizing
+      backdropComponent={renderBackdrop}
+      backgroundStyle={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
+      handleIndicatorStyle={{ backgroundColor: colors.border }}
+    >
       <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>
         <Text weight="semiBold" size="lg" style={{ marginBottom: spacing.sm }}>
           Sort by
