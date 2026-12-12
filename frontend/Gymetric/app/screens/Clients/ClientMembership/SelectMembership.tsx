@@ -1,7 +1,8 @@
 import { rupees } from '@/utils/money'
 import { Pressable, View, ViewStyle } from 'react-native'
 import React, { FC, Dispatch, SetStateAction, useRef, useCallback } from 'react'
-import { BottomSheetModal, BottomSheetBackdrop, BottomSheetFlatList } from '@gorhom/bottom-sheet'
+import { BottomSheetModal, BottomSheetFlatList } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Text } from '@/components/Text'
 import { spacing } from '@/theme/spacing'
@@ -60,12 +61,7 @@ const SelectMembership: FC<Props> = ({
 
     const renderBackdrop = useCallback(
         (props: any) => (
-            <BottomSheetBackdrop
-                {...props}
-                disappearsOnIndex={-1}
-                appearsOnIndex={0}
-                pressBehavior="close"
-            />
+            <BlurBackdrop {...props} />
         ),
         []
     )

@@ -8,9 +8,11 @@ import { sendExpoPushMany, type ExpoPushMessage } from '../services/pushNotifica
 import { MESSAGE_LOG_STATUSES } from '../utils/Constants.js';
 import { getISTMidnightToday, addUtcDays } from '../utils/timeUtils.js';
 import { shouldApplyWhatsAppStatus } from '../utils/whatsappStatus.js';
+import { HttpError } from '../utils/httpError.js';
+import { canResendLog, resendWhatsAppLog } from '../services/Whatsapp.js';
 
 const META_STATUSES = new Set(['sent', 'delivered', 'read', 'failed']);
-const WHATSAPP_TEMPLATES = ['onboarding', 'onboarding_with_receipt', 'renewal', 'renewal_complete', 'renewal_complete_with_receipt', 'expired'] as const;
+const WHATSAPP_TEMPLATES = ['onboarding', 'onboarding_with_receipt', 'renewal', 'renewal_complete', 'renewal_complete_with_receipt', 'expired', 'payment_invoice'] as const;
 
 const emptyCounts = () => ({
     queued: 0,
@@ -329,6 +331,7 @@ export const getWhatsAppLogs = async (request: FastifyRequest, reply: FastifyRep
                     summary: log.summary ?? undefined,
                     errorMessage: log.errorMessage ?? undefined,
                     sentAt: log.sentAt,
+                    canResend: canResendLog(log),
                     client: client?._id ? client : null,
                 })),
                 page: pageNum,
@@ -338,6 +341,24 @@ export const getWhatsAppLogs = async (request: FastifyRequest, reply: FastifyRep
             },
         });
     } catch (error: any) {
+        request.log.error(error);
+        return reply.status(500).send({ success: false, error: error.message });
+    }
+};
+
+export const resendWhatsAppMessage = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+        const gymId = (request.user as any).gymId;
+        const userId = (request.user as any).userId as string;
+        const { logId } = request.params as { logId: string };
+        const log = await resendWhatsAppLog(logId, gymId, userId);
+        const data = log ? { logId: log.id, status: log.status, errorMessage: log.errorMessage ?? undefined, canResend: canResendLog(log) } : undefined;
+        if (!log || log.status === 'failed' || log.status === 'skipped') {
+            return reply.status(502).send({ success: false, message: log?.errorMessage || log?.summary || 'WhatsApp did not accept the message', data });
+        }
+        return reply.send({ success: true, data });
+    } catch (error: any) {
+        if (error instanceof HttpError) return reply.status(error.status).send(error.body);
         request.log.error(error);
         return reply.status(500).send({ success: false, error: error.message });
     }

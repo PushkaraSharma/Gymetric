@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Image, ImageStyle, Modal, Pressable, ScrollView, TextInput, TouchableWithoutFeedback, View, ViewStyle } from 'react-native'
+import { Image, ImageStyle, Pressable, ScrollView, TextInput, View, ViewStyle } from 'react-native'
+import { AppSheet } from '@/components/common/AppSheet'
 import { Screen } from '@/components/Screen'
 import { Header } from '@/components/Header'
 import { Text } from '@/components/Text'
@@ -128,7 +129,7 @@ const ReceiptSettingsScreen = () => {
                                     Defaults to the gym logo.
                                 </Text>
                                 <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
-                                    <Button title={uploadingLogo ? 'Uploading...' : 'Upload'} variant="outline" style={{ flex: 1, backgroundColor: colors.background }} onPress={handleLogoUpload} disabled={uploadingLogo} />
+                                    <Button title={uploadingLogo ? 'Uploading...' : 'Upload'} variant="tonal" style={{ flex: 1 }} onPress={handleLogoUpload} disabled={uploadingLogo} />
                                     {logo ? <Button title="Reset" variant="ghost" style={{ flex: 1 }} onPress={() => setLogo('')} /> : null}
                                 </View>
                             </View>
@@ -155,9 +156,9 @@ const ReceiptSettingsScreen = () => {
                         <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
                             <Button
                                 title={signature ? 'Redraw' : 'Draw Signature'}
-                                variant="outline"
-                                icon={<PenLine size={18} color={colors.text} />}
-                                style={{ flex: 1, backgroundColor: colors.background }}
+                                variant="tonal"
+                                icon={<PenLine size={18} color={colors.primary} />}
+                                style={{ flex: 1 }}
                                 onPress={() => setShowSignatureModal(true)}
                             />
                             {signature ? (
@@ -192,23 +193,15 @@ const ReceiptSettingsScreen = () => {
                 </View>
             </View>
             <ImagePickerSheet />
-            <Modal transparent visible={showFormatModal} animationType="fade" onRequestClose={() => setShowFormatModal(false)}>
-                <TouchableWithoutFeedback onPress={() => setShowFormatModal(false)}>
-                    <View style={themed($modalOverlay)}>
-                        <TouchableWithoutFeedback>
-                            <View style={themed($modalBox)}>
-                                <Text preset="subheading" weight="bold" text="Receipt Format" />
-                                {RECEIPT_FORMAT_OPTIONS.map((option) => (
-                                    <Pressable key={option.value} style={themed($optionRow)} onPress={() => handleReceiptFormatSelect(option.value)}>
-                                        <Text text={option.label} />
-                                        {receiptFormat === option.value ? <View style={themed($selectedDot)} /> : null}
-                                    </Pressable>
-                                ))}
-                            </View>
-                        </TouchableWithoutFeedback>
-                    </View>
-                </TouchableWithoutFeedback>
-            </Modal>
+            <AppSheet visible={showFormatModal} onClose={() => setShowFormatModal(false)}>
+                <Text preset="subheading" weight="bold" text="Receipt Format" />
+                {RECEIPT_FORMAT_OPTIONS.map((option) => (
+                    <Pressable key={option.value} style={themed($optionRow)} onPress={() => handleReceiptFormatSelect(option.value)}>
+                        <Text text={option.label} />
+                        {receiptFormat === option.value ? <View style={themed($selectedDot)} /> : null}
+                    </Pressable>
+                ))}
+            </AppSheet>
         </Screen>
     )
 }
@@ -350,22 +343,6 @@ const $sectionCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     borderRadius: 16,
     padding: spacing.md,
     marginBottom: spacing.md,
-})
-
-const $modalOverlay: ThemedStyle<ViewStyle> = () => ({
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-})
-
-const $modalBox: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: colors.background,
-    borderRadius: 16,
-    padding: spacing.md,
 })
 
 const $optionRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

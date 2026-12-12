@@ -40,9 +40,8 @@ export interface DashboardSummary {
   recentlyExpiredMembers?: number
   expiringIn7Days: number
   expiringToday?: number
-  retentionRate: number
   avgRevenuePerMember: number
-  revenueTrend: { label: string; amount: number }[]
+  revenueTrend: { label: string; year?: number; amount: number }[]
   revenueThisMonth: { value: number; trend: number | null }
   newlyJoinedThisMonth: { value: number; trend: number | null }
   todayCollection?: number
@@ -257,7 +256,6 @@ const Home = () => {
                   <RevenueCard
                     value={summary?.revenueThisMonth?.value ?? 0}
                     trend={summary?.revenueThisMonth?.trend ?? null}
-                    retentionRate={summary?.retentionRate}
                     avgRevenuePerMember={summary?.avgRevenuePerMember}
                     todayCollection={summary?.todayCollection}
                     onPress={() => navigate('Revenue')}

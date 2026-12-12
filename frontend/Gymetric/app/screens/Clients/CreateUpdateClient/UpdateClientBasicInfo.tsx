@@ -8,7 +8,8 @@ import { Header } from '@/components/Header';
 import { Button } from '@/components/Button';
 import { useAppTheme } from '@/theme/context';
 import { useAppDispatch, useAppSelector } from '@/redux/Hooks';
-import { selectAllClients, selectLoading, setLoading } from '@/redux/state/GymStates';
+import { selectAllClients, selectGymInfo, selectLoading, setLoading } from '@/redux/state/GymStates';
+import { phoneOk } from '@/utils/Helper';
 import { api } from '@/services/Api';
 import Toast from 'react-native-toast-message';
 import { goBack } from '@/navigators/navigationUtilities';
@@ -21,10 +22,11 @@ const UpdateClientbasicInfo = ({ route }: any) => {
   const client = route?.params?.client;
   const loading = useAppSelector(selectLoading);
   const dispatch = useAppDispatch();
-  const allClients = useAppSelector(selectAllClients)?.filter((item) => item.phoneNumber !== client?.phoneNumber);
+  const allClients = useAppSelector(selectAllClients)?.filter((item) => item._id !== client?._id);
+  const requirePhone = useAppSelector(selectGymInfo)?.requireClientPhone !== false;
   const [form, setForm] = useState<ClientDetailsType>({
     name: client?.name,
-    phoneNumber: client?.phoneNumber,
+    phoneNumber: client?.phoneNumber ?? '',
     age: client?.age,
     birthday: client?.birthday ? new Date(client.birthday) : null,
     anniversaryDate: client?.anniversaryDate ? new Date(client.anniversaryDate) : null,
@@ -36,7 +38,7 @@ const UpdateClientbasicInfo = ({ route }: any) => {
   const [validNumber, setValidNumber] = useState<boolean>(true);
 
   const alreadyExists = (ph: string) => {
-    return allClients?.some((item) => item.phoneNumber === ph);
+    return !!ph && allClients?.some((item) => item.phoneNumber === ph);
   };
 
   const handleForm = (field: string, value: any) => {
@@ -57,24 +59,18 @@ const UpdateClientbasicInfo = ({ route }: any) => {
   const handleUpdate = async () => {
     dispatch(setLoading({ loading: true }));
 
-    // Upload profile picture first if it's a new local URI (starts with file:// or contains /cache/)
-    // Simple check: if it's a cloudinary URL it won't be a local path
-    let profilePictureUrl = form.profilePicture;
-    if (form.profilePicture && (form.profilePicture.startsWith('file://') || form.profilePicture.includes('ImageData') || form.profilePicture.includes('ImagePicker'))) {
-      const uploadResponse = await api.uploadClientProfilePicture(client._id, form.profilePicture);
-      if (uploadResponse.kind === 'ok') {
-        profilePictureUrl = uploadResponse.data.profilePicture;
-      }
-    }
+    // A new photo is a local file; it uploads in the background after the details save (uploaded photos are https URLs).
+    const newPhoto = form.profilePicture && !/^https?:\/\//.test(form.profilePicture) ? form.profilePicture : null;
 
     const response = await api.updateClient({
       id: client?._id,
       ...form,
-      profilePicture: profilePictureUrl,
+      profilePicture: newPhoto ? undefined : form.profilePicture,
       birthday: form.birthday ? format(form.birthday, 'yyyy-MM-dd') : null,
       anniversaryDate: form.anniversaryDate ? format(form.anniversaryDate, 'yyyy-MM-dd') : null,
     });
-    if (response) {
+    if (response.kind === 'ok') {
+      if (newPhoto) api.uploadClientProfilePicture(client._id, newPhoto);
       Toast.show({ type: 'success', text1: 'Client details updated successfully' });
       goBack();
     }
@@ -103,7 +99,7 @@ const UpdateClientbasicInfo = ({ route }: any) => {
         <PersonalInfo handleForm={handleForm} form={form} setDatePicker={setDatePicker} isUpdate validNumber={validNumber} />
       </ScrollView>
       <View style={{ borderTopWidth: StyleSheet.hairlineWidth, padding: 15, borderColor: colors.border }}>
-        <Button variant="primary" disabled={(form?.phoneNumber.length !== 10) || !form.name || !validNumber} title={loading ? 'Updating...' : 'Update'} onPress={handleUpdate} />
+        <Button variant="primary" disabled={!phoneOk(form?.phoneNumber, requirePhone) || !form.name || !validNumber} title={loading ? 'Updating...' : 'Update'} onPress={handleUpdate} />
       </View>
     </Screen>
   )

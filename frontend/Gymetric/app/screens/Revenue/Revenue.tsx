@@ -10,7 +10,7 @@ import { api } from '@/services/Api'
 import { useFocusEffect } from '@react-navigation/native'
 import { Wallet, CreditCard, Banknote, Smartphone, ArrowDownLeft } from 'lucide-react-native'
 import { format, parseISO, startOfWeek } from 'date-fns'
-import { LineChart } from 'react-native-gifted-charts'
+import { CurveType, LineChart } from 'react-native-gifted-charts'
 import { $styles } from '@/theme/styles'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { PeriodPicker } from '@/components/dashboard/PeriodSheet'
@@ -23,27 +23,39 @@ const screenWidth = Dimensions.get('window').width
 const LABEL_WIDTH = 48
 const INITIAL_SPACING = 12
 const END_SPACING = 12
-const MAX_DAILY_POINTS = 31
+// Daily points past two weeks turn into tall spikes between empty days, so longer ranges are grouped.
+const MAX_DAILY_POINTS = 14
+const MAX_THREE_DAY_POINTS = 45
+const CHART_HEIGHT = 190
 
 type ChartRow = { date: string; amount: number }
-type Bucket = 'daily' | 'weekly' | 'monthly'
+type Bucket = 'daily' | 'threeDay' | 'weekly' | 'monthly'
 
 const bucketRows = (daily: ChartRow[]): { rows: ChartRow[]; bucket: Bucket } => {
   const months = new Set(daily.map((d) => d.date.slice(0, 7))).size
   if (daily.length <= MAX_DAILY_POINTS) return { rows: daily, bucket: 'daily' }
-  const monthly = months >= 4
+  const bucket: Bucket = months >= 4 ? 'monthly' : daily.length <= MAX_THREE_DAY_POINTS ? 'threeDay' : 'weekly'
   const map = new Map<string, number>()
-  for (const d of daily) {
-    const date = parseISO(d.date)
-    const key = monthly
+  daily.forEach((d, i) => {
+    const key = bucket === 'monthly'
       ? `${d.date.slice(0, 7)}-01`
-      : format(startOfWeek(date, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+      : bucket === 'threeDay'
+        ? daily[i - (i % 3)].date
+        : format(startOfWeek(parseISO(d.date), { weekStartsOn: 1 }), 'yyyy-MM-dd')
     map.set(key, (map.get(key) || 0) + d.amount)
-  }
+  })
   return {
     rows: [...map.entries()].map(([date, amount]) => ({ date, amount })),
-    bucket: monthly ? 'monthly' : 'weekly',
+    bucket,
   }
+}
+
+// Rounds up to 1, 2, 2.5 or 5 times a power of ten so the top of the chart sits just above the peak.
+const niceCeil = (value: number) => {
+  if (value <= 0) return 100
+  const power = 10 ** Math.floor(Math.log10(value))
+  const step = [1, 2, 2.5, 5, 10].find((s) => s * power >= value) ?? 10
+  return step * power
 }
 
 const labelOffset = (i: number, count: number, pointSpacing: number) => {
@@ -137,15 +149,25 @@ const Revenue = () => {
     () => toChartData(chartRows, colors.textDim, spacingPerPoint, bucket),
     [chartRows, colors.textDim, spacingPerPoint, bucket],
   )
+  const chartMax = useMemo(() => niceCeil(Math.max(0, ...chartRows.map((r) => r.amount)) * 1.15), [chartRows])
 
-  const PaymentIcon = ({ method }: { method: string }) => {
+  const methodColor = (method: string) => {
     switch (method) {
-      case 'UPI': return <Smartphone size={20} color={colors.palette.indigo500} />
-      case 'Cash': return <Banknote size={20} color={colors.success} />
-      case 'Card': return <CreditCard size={20} color={colors.error} />
-      default: return <Wallet size={20} color={colors.primary} />
+      case 'UPI': return colors.palette.indigo500
+      case 'Cash': return colors.success
+      case 'Card': return colors.error
+      default: return colors.primary
     }
   }
+
+  const paymentMethods = useMemo(() => {
+    const list = [...(stats?.paymentMethods ?? [])].sort((a: any, b: any) => (b.amount || 0) - (a.amount || 0))
+    const total = list.reduce((s: number, x: any) => s + (x.amount || 0), 0)
+    return list.map((item: any) => ({
+      ...item,
+      pct: total > 0 ? Math.round(((item.amount || 0) / total) * 100) : 0,
+    }))
+  }, [stats?.paymentMethods])
 
   return (
     <Screen
@@ -188,9 +210,13 @@ const Revenue = () => {
             <LineChart
               data={chartData}
               width={chartWidth}
-              height={190}
+              height={CHART_HEIGHT}
+              maxValue={chartMax}
+              mostNegativeValue={0}
+              noOfSections={4}
               areaChart
               curved
+              curveType={CurveType.QUADRATIC}
               color={colors.primary}
               startFillColor={colors.primary}
               endFillColor={colors.primary}
@@ -231,7 +257,7 @@ const Revenue = () => {
                       <Text weight="bold" size="sm" style={{ color: colors.text }}>
                         ₹{item.value.toLocaleString('en-IN')}
                       </Text>
-                      <Text size="xxs" style={{ color: colors.textDim }}>{bucket === 'weekly' ? `Week of ${day}` : day}</Text>
+                      <Text size="xxs" style={{ color: colors.textDim }}>{bucket === 'weekly' ? `Week of ${day}` : bucket === 'threeDay' ? `3 days from ${day}` : day}</Text>
                     </View>
                   )
                 },
@@ -242,22 +268,31 @@ const Revenue = () => {
           )}
         </View>
 
-        <Text preset="subheading" style={{ marginBottom: 15, marginTop: 25, color: colors.text }}>Payment Methods</Text>
-        <View style={$methodsGrid}>
-          {stats?.paymentMethods?.map((item: any, index: number) => (
-            <View key={index} style={themed($methodCard)}>
-              <View style={$methodHeader}>
-                <PaymentIcon method={item.method} />
-                <Text weight="bold" size="lg" style={{ color: colors.text }}>{item.count}</Text>
+        <Text preset="subheading" style={{ marginBottom: 12, marginTop: 24, color: colors.text }}>Payment Methods</Text>
+        {paymentMethods.length > 0 ? (
+          <View style={themed($methodsCard)}>
+            {paymentMethods.map((item: any) => (
+              <View key={item.method} style={{ gap: 6 }}>
+                <View style={$methodRow}>
+                  <View style={$methodLeft}>
+                    <View style={[$methodDot, { backgroundColor: methodColor(item.method) }]} />
+                    <Text size="sm" weight="medium" style={{ color: colors.text }}>{item.method}</Text>
+                    <Text size="xs" style={{ color: colors.textDim }}>· {item.count}</Text>
+                  </View>
+                  <View style={$methodRight}>
+                    <Text size="sm" weight="bold" style={{ color: colors.text }}>{rupees(item.amount)}</Text>
+                    <Text size="xs" style={{ color: colors.textDim, minWidth: 36, textAlign: 'right' }}>{item.pct}%</Text>
+                  </View>
+                </View>
+                <View style={[$track, { backgroundColor: colors.border }]}>
+                  <View style={[$fill, { width: `${item.pct}%`, backgroundColor: methodColor(item.method) }]} />
+                </View>
               </View>
-              <Text size="xs" style={{ color: colors.textDim, marginTop: 5 }}>{item.method}</Text>
-              <Text weight="bold" size="md" style={{ color: colors.text, marginTop: 2 }}>₹{(item.amount).toLocaleString('en-IN')}</Text>
-            </View>
-          ))}
-          {(!stats?.paymentMethods || stats?.paymentMethods.length === 0) && (
-            <Text style={{ color: colors.textDim }}>No payments in this period</Text>
-          )}
-        </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={{ color: colors.textDim }}>No payments in this period</Text>
+        )}
 
         <Text preset="subheading" style={{ marginBottom: 15, marginTop: 25, color: colors.text }}>Transactions</Text>
         <View>
@@ -320,26 +355,48 @@ const $tooltip: ThemedStyle<ViewStyle> = ({ colors }) => ({
   alignItems: 'center',
 })
 
-const $methodsGrid: ViewStyle = {
-  flexDirection: 'row',
-  flexWrap: 'wrap',
-  justifyContent: 'space-between',
-}
-
-const $methodCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+const $methodsCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   backgroundColor: colors.surface,
-  width: '48%',
   padding: spacing.md,
   borderRadius: 16,
-  marginBottom: spacing.sm,
   borderWidth: 1,
   borderColor: colors.border,
+  gap: spacing.md,
 })
 
-const $methodHeader: ViewStyle = {
+const $track: ViewStyle = {
+  height: 6,
+  borderRadius: 3,
+  overflow: 'hidden',
+}
+
+const $fill: ViewStyle = {
+  height: '100%',
+  borderRadius: 3,
+}
+
+const $methodRow: ViewStyle = {
   flexDirection: 'row',
   justifyContent: 'space-between',
   alignItems: 'center',
+}
+
+const $methodLeft: ViewStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 8,
+}
+
+const $methodRight: ViewStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 8,
+}
+
+const $methodDot: ViewStyle = {
+  width: 9,
+  height: 9,
+  borderRadius: 5,
 }
 
 const $transactionItem: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

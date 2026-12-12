@@ -17,10 +17,12 @@ import { ReceiptInput } from '@/utils/useReceipt'
 import { rupees } from '@/utils/money'
 import { receiptNoFor } from '@/utils/receiptNo'
 
+type Split = { method: string; amount: number }
+
 export type MembershipSuccessParams =
-  | { kind: 'new' | 'renew'; clientId: string; clientName: string; planName: string; startDate: string; total: number; discount: number; paid: number; method: string; paymentId?: string }
+  | { kind: 'new' | 'renew'; clientId: string; clientName: string; planName: string; startDate: string; total: number; discount: number; paid: number; method: string; splits?: Split[]; paymentId?: string }
   // A due collected from an existing client: no plan sold, just the payment and what is left.
-  | { kind: 'payment'; clientId: string; clientName: string; paid: number; method: string; remarks?: string; paymentId?: string }
+  | { kind: 'payment'; clientId: string; clientName: string; paid: number; method: string; splits?: Split[]; remarks?: string; paymentId?: string }
 
 
 // Shown after adding a client, renewing or collecting a due: what was sold or paid, what is still due, and a button
@@ -41,7 +43,9 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
 
   // Same rule the server uses before it sends: WhatsApp connected and switched on, and this message type turned on.
   const sendFlag = sale?.kind === 'new' ? (gym as any)?.whatsappSend?.onboarding : (gym as any)?.whatsappSend?.renewal
-  const whatsappSends = !!sale && whatsappOn && sendFlag !== false
+  // No phone on file means the server skips the message, so the owner shares the receipt by hand.
+  const hasPhone = !!client?.phoneNumber
+  const whatsappSends = !!sale && whatsappOn && sendFlag !== false && hasPhone
 
   // The saved membership gives the real end date and the balance after this payment.
   useEffect(() => {
@@ -65,6 +69,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
       payment: {
         amount: params.paid,
         method: params.method,
+        splits: params.splits,
         date: new Date(),
         remarks: !sale
           ? (params.kind === 'payment' && params.remarks) || 'Balance payment'
@@ -82,7 +87,10 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
   const done = () => navigation.goBack()
   const viewClient = () => navigation.replace('Client Profile', { data: { _id: params.clientId } })
 
-  const paidRow: [string, string] = ['Paid now', params.paid > 0 ? `${rupees(params.paid)} · ${params.method}` : '—']
+  const paidBy = params.splits && params.splits.length > 1
+    ? params.splits.map((s) => `${s.method} ${rupees(s.amount)}`).join(' + ')
+    : params.method
+  const paidRow: [string, string] = ['Paid now', params.paid > 0 ? (params.splits && params.splits.length > 1 ? paidBy : `${rupees(params.paid)} · ${paidBy}`) : '—']
   const rows: [string, string, string?][] = sale
     ? [
         ['Plan', sale.planName],

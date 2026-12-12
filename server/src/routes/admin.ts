@@ -14,7 +14,6 @@ import {
 } from "../db/schema.js";
 import { validId } from "../db/queries.js";
 import { gymPlanOf, invalidatePlan } from "../services/plan.js";
-import { invalidateAccess } from "../services/access.js";
 import { isPlan, PLANS } from "../utils/plans.js";
 
 const BILLABLE_STATUSES = ["sent", "delivered", "read"] as const;
@@ -150,6 +149,7 @@ export async function adminRoutes(app: FastifyInstance) {
                     ownerPhone: owner?.phoneNumber || b.contactNumber,
                     email: b.email,
                     attendanceEnabled: b.attendanceEnabled,
+                    requireClientPhone: s?.requireClientPhone ?? true,
                     createdAt: b.createdAt,
                     plan: {
                         stored: b.plan,
@@ -174,7 +174,6 @@ export async function adminRoutes(app: FastifyInstance) {
                         sendOnRenewal: s?.whatsappSendOnRenewal ?? true,
                         sendOnExpiry: s?.whatsappSendOnExpiry ?? true,
                         sendOnReminder: s?.whatsappSendOnReminder ?? true,
-                        sendReceipt: s?.whatsappSendReceipt ?? true,
                     },
                     usage: {
                         currentMonth: currentMonthIst,
@@ -228,7 +227,6 @@ export async function adminRoutes(app: FastifyInstance) {
             if (!updated) return reply.status(404).send({ error: "Gym not found" });
 
             invalidatePlan(id);
-            invalidateAccess();
             const effective = gymPlanOf(updated);
             return {
                 id: updated.id,
@@ -299,10 +297,6 @@ export async function adminRoutes(app: FastifyInstance) {
                     body.sendOnReminder !== undefined
                         ? Boolean(body.sendOnReminder)
                         : existing?.whatsappSendOnReminder ?? true,
-                whatsappSendReceipt:
-                    body.sendReceipt !== undefined
-                        ? Boolean(body.sendReceipt)
-                        : existing?.whatsappSendReceipt ?? true,
                 updatedAt: new Date(),
             };
 
@@ -325,7 +319,6 @@ export async function adminRoutes(app: FastifyInstance) {
                     sendOnRenewal: saved.whatsappSendOnRenewal,
                     sendOnExpiry: saved.whatsappSendOnExpiry,
                     sendOnReminder: saved.whatsappSendOnReminder,
-                    sendReceipt: saved.whatsappSendReceipt,
                 },
             };
         });
@@ -334,19 +327,55 @@ export async function adminRoutes(app: FastifyInstance) {
             const id = validId(request.params?.id);
             if (!id) return reply.status(400).send({ error: "Invalid gym id" });
 
-            const { attendanceEnabled } = request.body || {};
-            if (typeof attendanceEnabled !== "boolean") {
+            const { attendanceEnabled, requireClientPhone } = request.body || {};
+            if (attendanceEnabled !== undefined && typeof attendanceEnabled !== "boolean") {
                 return reply.status(400).send({ error: "attendanceEnabled must be a boolean" });
             }
+            if (requireClientPhone !== undefined && typeof requireClientPhone !== "boolean") {
+                return reply.status(400).send({ error: "requireClientPhone must be a boolean" });
+            }
+            if (attendanceEnabled === undefined && requireClientPhone === undefined) {
+                return reply.status(400).send({ error: "Provide at least one flag" });
+            }
 
-            const [updated] = await db
-                .update(branches)
-                .set({ attendanceEnabled, updatedAt: new Date() })
+            const [gym] = await db
+                .select({ id: branches.id, attendanceEnabled: branches.attendanceEnabled })
+                .from(branches)
                 .where(eq(branches.id, id))
-                .returning({ id: branches.id, attendanceEnabled: branches.attendanceEnabled });
+                .limit(1);
+            if (!gym) return reply.status(404).send({ error: "Gym not found" });
 
-            if (!updated) return reply.status(404).send({ error: "Gym not found" });
-            return updated;
+            let nextAttendance = gym.attendanceEnabled;
+            if (attendanceEnabled !== undefined) {
+                const [updated] = await db
+                    .update(branches)
+                    .set({ attendanceEnabled, updatedAt: new Date() })
+                    .where(eq(branches.id, id))
+                    .returning({ attendanceEnabled: branches.attendanceEnabled });
+                nextAttendance = updated.attendanceEnabled;
+            }
+
+            let nextRequirePhone: boolean;
+            if (requireClientPhone !== undefined) {
+                const [saved] = await db
+                    .insert(branchSettings)
+                    .values({ branchId: id, requireClientPhone, updatedAt: new Date() })
+                    .onConflictDoUpdate({
+                        target: branchSettings.branchId,
+                        set: { requireClientPhone, updatedAt: new Date() },
+                    })
+                    .returning({ requireClientPhone: branchSettings.requireClientPhone });
+                nextRequirePhone = saved.requireClientPhone;
+            } else {
+                const [existing] = await db
+                    .select({ requireClientPhone: branchSettings.requireClientPhone })
+                    .from(branchSettings)
+                    .where(eq(branchSettings.branchId, id))
+                    .limit(1);
+                nextRequirePhone = existing?.requireClientPhone ?? true;
+            }
+
+            return { id, attendanceEnabled: nextAttendance, requireClientPhone: nextRequirePhone };
         });
 
         api.get("/gyms/:id/messages", async (request: any, reply) => {
@@ -398,7 +427,6 @@ export async function adminRoutes(app: FastifyInstance) {
             if (!deleted) return reply.status(404).send({ error: "Gym not found" });
 
             invalidatePlan(id);
-            invalidateAccess();
             return { deleted: true, id: deleted.id, name: deleted.name };
         });
     }, { prefix: "/api/admin" });
@@ -548,13 +576,12 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const headers = { "x-admin-secret": secret(), ...(opts.headers || {}) };
-  if (opts.body !== undefined && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
-  }
-  const res = await fetch("/api/admin" + path, { ...opts, headers });
+  const res = await fetch("/api/admin" + path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "x-admin-secret": secret(), ...(opts.headers || {}) },
+  });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || data.message || "Request failed (" + res.status + ")");
+  if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
   return data;
 }
 
@@ -683,7 +710,6 @@ function setTab(tab) {
       <label class="check"><input id="wRen" type="checkbox" \${w.sendOnRenewal?"checked":""} /> Send on Renewal</label>
       <label class="check"><input id="wExp" type="checkbox" \${w.sendOnExpiry?"checked":""} /> Send on Expiry</label>
       <label class="check"><input id="wRem" type="checkbox" \${w.sendOnReminder?"checked":""} /> Send Reminder</label>
-      <label class="check"><input id="wRec" type="checkbox" \${w.sendReceipt?"checked":""} /> Share WhatsApp Receipt (PDF)</label>
       <button class="primary" onclick="saveWa()">Save Meta / WhatsApp</button>
     \`;
   } else if (tab === "usage") {
@@ -708,6 +734,7 @@ function setTab(tab) {
   } else {
     $("tabBody").innerHTML = \`
       <label class="check"><input id="fAtt" type="checkbox" \${g.attendanceEnabled?"checked":""} onchange="saveFlags()" /> Attendance Enabled</label>
+      <label class="check"><input id="fReqPhone" type="checkbox" \${g.requireClientPhone!==false?"checked":""} onchange="saveFlags()" /> Require Client Phone Number</label>
       <h3 style="font-size:13px;margin:14px 0 8px;color:var(--muted)">Recent Outbound WhatsApp Logs (last 30)</h3>
       <div id="logsBox" class="sub">Loading...</div>
       <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border)">
@@ -750,7 +777,6 @@ async function saveWa() {
       sendOnRenewal: $("wRen").checked,
       sendOnExpiry: $("wExp").checked,
       sendOnReminder: $("wRem").checked,
-      sendReceipt: $("wRec").checked,
     };
     const res = await api("/gyms/" + currentGym.id + "/whatsapp", { method: "PATCH", body: JSON.stringify(body) });
     currentGym.whatsapp = res.whatsapp;
@@ -764,10 +790,14 @@ async function saveFlags() {
   try {
     const res = await api("/gyms/" + currentGym.id + "/flags", {
       method: "PATCH",
-      body: JSON.stringify({ attendanceEnabled: $("fAtt").checked }),
+      body: JSON.stringify({
+        attendanceEnabled: $("fAtt").checked,
+        requireClientPhone: $("fReqPhone").checked,
+      }),
     });
     currentGym.attendanceEnabled = res.attendanceEnabled;
-    toast("Attendance " + (res.attendanceEnabled ? "enabled" : "disabled"));
+    currentGym.requireClientPhone = res.requireClientPhone;
+    toast("Settings saved");
   } catch (e) { toast("Error: " + e.message); }
 }
 

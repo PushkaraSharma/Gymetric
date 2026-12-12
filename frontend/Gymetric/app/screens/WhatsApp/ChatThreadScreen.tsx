@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Platform, Pressable, TextInput, View, ViewStyle, TextStyle } from 'react-native'
+import { ActivityIndicator, FlatList, Platform, Pressable, TextInput, View, ViewStyle, TextStyle } from 'react-native'
+import { useConfirm } from '@/components/common/ConfirmProvider'
 import { useFocusEffect } from '@react-navigation/native'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
 import Toast from 'react-native-toast-message'
@@ -82,6 +83,7 @@ function Bubble({ message, showDay }: { message: Message; showDay: boolean }) {
 }
 
 const ChatThreadScreen = ({ route }: any) => {
+  const confirm = useConfirm()
   const params = route.params as Params
   const { themed, theme: { colors, spacing }, isDark } = useAppTheme()
   const [thread, setThread] = useState<Thread | null>(null)
@@ -151,21 +153,15 @@ const ChatThreadScreen = ({ route }: any) => {
     }
   }
 
-  const sendTemplate = (template: Thread['templates'][number]) => {
+  const sendTemplate = async (template: Thread['templates'][number]) => {
     if (!thread?.memberId) return
-    Alert.alert(`Send "${template.label}"?`, template.preview, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Send',
-        onPress: async () => {
-          const response = await api.chatSendTemplate({ memberId: thread.memberId!, template: template.key })
-          if (response.kind === 'ok') {
-            Toast.show({ type: 'success', text1: `${template.label} sent` })
-            loadAfterSend()
-          }
-        },
-      },
-    ])
+    const ok = await confirm({ title: `Send "${template.label}"?`, message: template.preview, confirmText: 'Send' })
+    if (!ok) return
+    const response = await api.chatSendTemplate({ memberId: thread.memberId!, template: template.key })
+    if (response.kind === 'ok') {
+      Toast.show({ type: 'success', text1: `${template.label} sent` })
+      loadAfterSend()
+    }
   }
 
   const title = thread?.name ?? params.name ?? `+91 ${params.phone ?? ''}`

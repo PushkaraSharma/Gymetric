@@ -1,4 +1,5 @@
-import { Alert, ScrollView, View, ViewStyle } from 'react-native'
+import { ScrollView, View, ViewStyle } from 'react-native'
+import { useConfirm } from '@/components/common/ConfirmProvider'
 import React, { useCallback, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import Toast from 'react-native-toast-message'
@@ -37,6 +38,7 @@ const lastSeen = (iso: string | null) => {
 
 const EntranceScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
+  const confirm = useConfirm()
   const can = usePermissions()
   const canManage = can('entrance.manage')
   const canOpen = can('door.open')
@@ -70,18 +72,17 @@ const EntranceScreen = () => {
     }
   }
 
-  const unpair = () =>
-    Alert.alert('Unpair reader?', 'Fingerprints stay saved. Pair the same reader again to keep using them.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Unpair',
-        style: 'destructive',
-        onPress: async () => {
-          const response = await api.unpairReader()
-          if (response.kind === 'ok') setDevice(response.data)
-        },
-      },
-    ])
+  const unpair = async () => {
+    const ok = await confirm({
+      title: 'Unpair reader?',
+      message: 'Fingerprints stay saved. Pair the same reader again to keep using them.',
+      confirmText: 'Unpair',
+      variant: 'danger',
+    })
+    if (!ok) return
+    const response = await api.unpairReader()
+    if (response.kind === 'ok') setDevice(response.data)
+  }
 
   const open = async () => {
     setBusy('open')

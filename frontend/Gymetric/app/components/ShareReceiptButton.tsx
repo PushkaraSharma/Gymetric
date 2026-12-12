@@ -1,21 +1,24 @@
 import React, { useCallback, useRef, useState } from 'react'
 import { Pressable, Switch, View, ViewStyle } from 'react-native'
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FileText, Image as ImageIcon, Share2 } from 'lucide-react-native'
-import { Button } from '@/components/Button'
+import { Button, tonalColors } from '@/components/Button'
 import { Text } from '@/components/Text'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { ReceiptInput, useReceipt } from '@/utils/useReceipt'
 import { getReceiptFormatPreference, saveReceiptFormatPreference } from '@/utils/receiptPreferences'
 
-type Props = { receipt: ReceiptInput; style?: ViewStyle }
+type Props = { receipt: ReceiptInput; style?: ViewStyle; variant?: 'primary' | 'tonal' }
 
 // One tap to share a receipt. With a saved format (Receipt settings) it goes straight to the share sheet;
 // otherwise a small sheet asks image or PDF, and can remember the answer.
-export const ShareReceiptButton = ({ receipt: input, style }: Props) => {
-  const { themed, theme: { colors, spacing } } = useAppTheme()
+export const ShareReceiptButton = ({ receipt: input, style, variant = 'primary' }: Props) => {
+  const { themed, theme, isDark } = useAppTheme()
+  const { colors, spacing } = theme
+  const iconColor = variant === 'tonal' ? tonalColors(theme, isDark).text : '#FFFFFF'
   const { bottom } = useSafeAreaInsets()
   const sheetRef = useRef<BottomSheetModal>(null)
   const receipt = useReceipt(input, true)
@@ -34,7 +37,7 @@ export const ShareReceiptButton = ({ receipt: input, style }: Props) => {
   }
 
   const renderBackdrop = useCallback(
-    (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" />,
+    (props: any) => <BlurBackdrop {...props} />,
     [],
   )
 
@@ -47,16 +50,19 @@ export const ShareReceiptButton = ({ receipt: input, style }: Props) => {
     <>
       {receipt.captureView}
       <Button
-        title={receipt.sharing ? 'Preparing…' : 'Share receipt'}
-        icon={<Share2 size={18} color="#FFFFFF" />}
+        title="Share receipt"
+        icon={<Share2 size={18} color={iconColor} />}
+        variant={variant}
         style={style}
         onPress={onPress}
-        disabled={!receipt.ready || !!receipt.sharing}
+        loading={!receipt.ready || !!receipt.sharing}
       />
       <BottomSheetModal
         ref={sheetRef}
         enableDynamicSizing
+        stackBehavior="push"
         backdropComponent={renderBackdrop}
+        backgroundStyle={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
         handleIndicatorStyle={{ backgroundColor: colors.border }}
       >
         <BottomSheetView style={{ paddingHorizontal: spacing.md, paddingBottom: bottom + spacing.md }}>

@@ -2,7 +2,6 @@ export const MEMBERSHIP_TYPES = ['active', 'expired', 'cancelled', 'trial', 'tri
 
 export const MEMBERSHIP_START_MAX_LOOKBACK_DAYS = 365;
 export const MEMBERSHIP_START_MAX_FUTURE_DAYS = 365;
-export const STALE_WHATSAPP_SKIP_DAYS = 7;
 
 export type MembershipStatus = typeof MEMBERSHIP_TYPES[number];
 

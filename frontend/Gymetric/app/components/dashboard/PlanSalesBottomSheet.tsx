@@ -2,9 +2,9 @@ import React, { forwardRef, useCallback, useImperativeHandle, useRef, useMemo } 
 import { Pressable, View, ViewStyle, TextStyle } from 'react-native'
 import {
   BottomSheetModal,
-  BottomSheetBackdrop,
   BottomSheetFlatList,
 } from '@gorhom/bottom-sheet'
+import { BlurBackdrop } from '@/components/common/BlurBackdrop'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
@@ -37,12 +37,7 @@ export const PlanSalesBottomSheet = forwardRef<PlanSalesBottomSheetRef, PlanSale
 
     const renderBackdrop = useCallback(
       (props: any) => (
-        <BottomSheetBackdrop
-          {...props}
-          disappearsOnIndex={-1}
-          appearsOnIndex={0}
-          pressBehavior="close"
-        />
+        <BlurBackdrop {...props} />
       ),
       []
     )

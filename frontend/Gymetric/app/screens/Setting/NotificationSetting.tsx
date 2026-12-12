@@ -38,7 +38,6 @@ const NotificationSetting = ({ navigation }: any) => {
         sendOnRenewal: true,
         sendOnExpiry: true,
         sendOnReminder: true,
-        sendReceipt: true,
         reminderDays: 1,
         headerImageUrl: '',
     });
@@ -60,7 +59,6 @@ const NotificationSetting = ({ navigation }: any) => {
                 sendOnRenewal: data.sendOnRenewal ?? true,
                 sendOnExpiry: data.sendOnExpiry ?? true,
                 sendOnReminder: data.sendOnReminder ?? true,
-                sendReceipt: data.sendReceipt ?? true,
                 reminderDays: data.reminderDays ?? 1,
                 headerImageUrl: data.headerImageUrl ?? '',
             });
@@ -85,7 +83,6 @@ const NotificationSetting = ({ navigation }: any) => {
                 sendOnRenewal: settings.sendOnRenewal,
                 sendOnExpiry: settings.sendOnExpiry,
                 sendOnReminder: settings.sendOnReminder,
-                sendReceipt: settings.sendReceipt,
                 reminderDays: settings.reminderDays,
                 headerImageUrl: settings.headerImageUrl,
             }
@@ -213,14 +210,6 @@ const NotificationSetting = ({ navigation }: any) => {
                                         label="Renewal Confirmation"
                                         value={settings.sendOnRenewal}
                                         onValueChange={(val: boolean) => updateSetting('sendOnRenewal', val)}
-                                    />
-                                    <View style={[themed($divider), { marginVertical: spacing.sm }]} />
-
-                                    <Switch
-                                        label="Share WhatsApp Receipt"
-                                        helper="Attaches a PDF payment receipt to welcome and renewal messages"
-                                        value={settings.sendReceipt}
-                                        onValueChange={(val: boolean) => updateSetting('sendReceipt', val)}
                                     />
                                     <View style={[themed($divider), { marginVertical: spacing.sm }]} />
 

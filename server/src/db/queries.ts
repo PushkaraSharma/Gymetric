@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Executor } from "./client.js";
-import { branches, branchSettings, memberships, membershipMembers, membershipPauses, members, packages, payments } from "./schema.js";
+import { branches, branchSettings, memberships, membershipMembers, membershipPauses, members, packages, paymentSplits, payments } from "./schema.js";
 import { serializeMember, serializeMembership, serializePayment, type MemberRow, type MembershipRow } from "./serializers.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,7 +103,14 @@ export async function paymentHistoryFor(exec: Executor, memberId: string) {
         .from(payments)
         .where(eq(payments.memberId, memberId))
         .orderBy(asc(payments.createdAt), asc(payments.paidAt));
-    return rows.map(serializePayment);
+    const splitIds = rows.filter((p) => p.method === "Split").map((p) => p.id);
+    const splitRows = splitIds.length
+        ? await exec.select().from(paymentSplits).where(inArray(paymentSplits.paymentId, splitIds)).orderBy(asc(paymentSplits.id))
+        : [];
+    return rows.map((p) => {
+        const splits = splitRows.filter((s) => s.paymentId === p.id).map((s) => ({ method: s.method, amount: s.amount }));
+        return { ...serializePayment(p), ...(splits.length ? { splits } : {}) };
+    });
 }
 
 // Equivalent of returning a saved Mongoose Client document: refs as ids, embedded arrays inline.

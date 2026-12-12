@@ -1,4 +1,4 @@
-import { View, ViewStyle, TextStyle, Image, ImageStyle } from 'react-native'
+import { View, ViewStyle, TextStyle, ImageStyle, Image } from 'react-native'
 import React from 'react'
 import { useAppTheme } from '@/theme/context';
 import { Text } from './Text';
@@ -12,7 +12,7 @@ interface ProfileInitialLogoProps {
     sideMargin?: boolean;
 }
 
-const ProfileInitialLogo = ({ name, size = 50, imageUrl, sideMargin = true }: ProfileInitialLogoProps) => {
+const ProfileInitialLogo = React.memo(({ name, size = 50, imageUrl, sideMargin = true }: ProfileInitialLogoProps) => {
     const { themed, theme: { colors, typography } } = useAppTheme();
 
     return (
@@ -28,7 +28,7 @@ const ProfileInitialLogo = ({ name, size = 50, imageUrl, sideMargin = true }: Pr
             )}
         </View>
     )
-}
+})
 
 export default ProfileInitialLogo
 

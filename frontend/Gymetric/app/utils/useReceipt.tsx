@@ -9,11 +9,12 @@ import { WebView } from 'react-native-webview'
 import ViewShot from 'react-native-view-shot'
 import { api } from '@/services/Api'
 import { generatePaymentReceiptHTML } from '@/utils/paymentReceiptTemplate'
+import { rupees } from '@/utils/money'
 
 export type ReceiptInput = {
   gym: any
   client: any
-  payment: { amount?: number; method?: string; date?: Date | string; remarks?: string } | null
+  payment: { amount?: number; method?: string; splits?: { method: string; amount: number }[]; date?: Date | string; remarks?: string } | null
   membership?: { planName?: string; startDate?: Date | string; endDate?: Date | string } | null
   receiptConfig?: any
   // Invoice number from the payment (receiptNoFor). Without one, a temporary number is used.
@@ -21,6 +22,12 @@ export type ReceiptInput = {
 }
 
 const day = (value?: Date | string) => (value ? format(new Date(value), 'dd MMM yyyy') : undefined)
+
+// "Cash ₹500 + UPI ₹500" for a split payment, otherwise the one method.
+const methodLabel = (payment: ReceiptInput['payment']) =>
+  payment?.splits && payment.splits.length > 1
+    ? payment.splits.map((s) => `${s.method} ${rupees(s.amount)}`).join(' + ')
+    : payment?.method ?? ''
 
 // Builds a payment receipt and shares it as an image or PDF. `captureView` must be rendered (it is off-screen):
 // the image is a snapshot of it. `active` loads the gym's receipt settings (logo, signature, footer).
@@ -59,7 +66,7 @@ export function useReceipt({ gym, client, payment, membership, receiptConfig, re
     return generatePaymentReceiptHTML({
       gym: { name: gym?.name || 'Gym', address: gym?.address, phone: gym?.contactNumber, gstin: gym?.gstin, logo: config?.logo || gym?.logo },
       client: { name: client?.name, phoneNumber: client?.phoneNumber },
-      payment: { amount: payment?.amount ?? 0, method: payment?.method ?? '', date: day(payment?.date ?? new Date())!, remarks: payment?.remarks },
+      payment: { amount: payment?.amount ?? 0, method: methodLabel(payment), date: day(payment?.date ?? new Date())!, remarks: payment?.remarks },
       membership: membership?.planName ? { planName: membership.planName, startDate: day(membership.startDate), endDate: day(membership.endDate) } : undefined,
       balance,
       receiptNo,

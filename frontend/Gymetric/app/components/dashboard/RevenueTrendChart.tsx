@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { View, Dimensions, ViewStyle, TextStyle, Pressable } from 'react-native'
+import { View, ViewStyle, TextStyle, Pressable, LayoutChangeEvent } from 'react-native'
 import { BarChart3 } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
@@ -8,6 +8,7 @@ import { rupeesShort } from '@/utils/money'
 
 interface TrendItem {
   label: string
+  year?: number
   amount: number
 }
 
@@ -17,18 +18,20 @@ interface RevenueTrendChartProps {
 
 const CHART_HEIGHT = 100
 const AMOUNT_LABEL_HEIGHT = 22
+const MIN_BAR_HEIGHT = 4
+
+const monthLabel = (item?: TrendItem) => (item ? (item.year ? `${item.label} '${String(item.year).slice(-2)}` : item.label) : '—')
 
 export function RevenueTrendChart({ trends }: RevenueTrendChartProps) {
-  const { themed, theme: { colors, spacing } } = useAppTheme()
+  const { themed, theme: { colors } } = useAppTheme()
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
-  const visibleTrends = trends.filter(t => t.amount > 0)
-  const maxVal = Math.max(...visibleTrends.map(t => t.amount), 1)
-  const chartWidth = Dimensions.get('window').width - 64
-  const barWidth = Math.min(28, (chartWidth - 40) / Math.max(visibleTrends.length, 1) - 8)
-  const totalRevenue = visibleTrends.reduce((s, t) => s + t.amount, 0)
-  const bestMonth = [...visibleTrends].sort((a, b) => b.amount - a.amount)[0]
+  const [chartWidth, setChartWidth] = useState(0)
+  const maxVal = Math.max(...trends.map(t => t.amount), 1)
+  const totalRevenue = trends.reduce((s, t) => s + t.amount, 0)
+  const bestMonth = [...trends].sort((a, b) => b.amount - a.amount)[0]
+  const thisMonth = trends[trends.length - 1]
 
-  if (visibleTrends.length === 0) {
+  if (totalRevenue === 0) {
     return (
       <View style={themed($container)}>
         <Text style={themed($title)} text="Revenue Trends" />
@@ -43,51 +46,44 @@ export function RevenueTrendChart({ trends }: RevenueTrendChartProps) {
     )
   }
 
-  const toggleBar = (index: number) => {
-    setSelectedIndex(prev => (prev === index ? null : index))
-  }
+  const slot = trends.length > 0 ? chartWidth / trends.length : 0
+  const barWidth = Math.max(8, Math.min(28, slot - 16))
+  const onLayout = (e: LayoutChangeEvent) => setChartWidth(e.nativeEvent.layout.width)
 
   return (
     <View style={themed($container)}>
       <Text style={themed($title)} text="Last 6 Months" />
       <Text style={themed($hint)} text="Tap a bar for amount" />
-      <View style={[themed($chartContainer), { height: CHART_HEIGHT + AMOUNT_LABEL_HEIGHT + 24 }]}>
-        {visibleTrends.map((item, i) => {
-          const barH = (item.amount / maxVal) * CHART_HEIGHT
-          const gap = (chartWidth - visibleTrends.length * barWidth) / (visibleTrends.length + 1)
+      <View onLayout={onLayout} style={[themed($chartContainer), { height: CHART_HEIGHT + AMOUNT_LABEL_HEIGHT + 24 }]}>
+        {chartWidth > 0 && trends.map((item, i) => {
+          const barH = item.amount > 0 ? Math.max((item.amount / maxVal) * CHART_HEIGHT, MIN_BAR_HEIGHT) : MIN_BAR_HEIGHT
           const isSelected = selectedIndex === i
+          const empty = item.amount === 0
           return (
             <Pressable
-              key={i}
-              onPress={() => toggleBar(i)}
-              style={{
-                position: 'absolute',
-                left: gap + i * (barWidth + gap),
-                bottom: 0,
-                alignItems: 'center',
-                minWidth: barWidth + 8,
-              }}
+              key={`${item.label}-${item.year ?? i}`}
+              onPress={() => setSelectedIndex(prev => (prev === i ? null : i))}
+              accessibilityRole="button"
+              accessibilityLabel={`${monthLabel(item)}: ₹${item.amount.toLocaleString('en-IN')}`}
+              style={{ position: 'absolute', left: i * slot, width: slot, bottom: 0, alignItems: 'center' }}
             >
-              {isSelected && (
-                <Text
-                  style={themed($amountLabel)}
-                  text={`₹${item.amount.toLocaleString('en-IN')}`}
-                  numberOfLines={1}
-                />
+              {isSelected ? (
+                <Text style={themed($amountLabel)} text={rupeesShort(item.amount)} numberOfLines={1} />
+              ) : (
+                <View style={{ height: AMOUNT_LABEL_HEIGHT }} />
               )}
-              {!isSelected && <View style={{ height: AMOUNT_LABEL_HEIGHT }} />}
               <View
                 style={[
                   themed($bar),
                   {
-                    width: isSelected ? barWidth + 4 : barWidth,
-                    height: Math.max(barH, 4),
-                    backgroundColor: isSelected ? colors.palette.indigo600 : colors.primary,
+                    width: barWidth,
+                    height: barH,
+                    backgroundColor: empty ? colors.border : isSelected ? colors.palette.indigo600 : colors.primary,
                     opacity: selectedIndex !== null && !isSelected ? 0.45 : 1,
                   },
                 ]}
               />
-              <Text style={themed($barLabel)} text={item.label} />
+              <Text style={themed($barLabel)} text={item.label} numberOfLines={1} />
             </Pressable>
           )
         })}
@@ -98,12 +94,12 @@ export function RevenueTrendChart({ trends }: RevenueTrendChartProps) {
           <Text style={themed($statLabel)} text="6M Total" />
         </View>
         <View style={[themed($statItem), themed($statBorder)]}>
-          <Text style={themed($statValue)} text={bestMonth?.label ?? '—'} />
+          <Text style={themed($statValue)} text={monthLabel(bestMonth)} />
           <Text style={themed($statLabel)} text="Best Month" />
         </View>
         <View style={themed($statItem)}>
-          <Text style={themed($statValue)} text={String(visibleTrends.length)} />
-          <Text style={themed($statLabel)} text="Months" />
+          <Text style={themed($statValue)} text={rupeesShort(thisMonth?.amount ?? 0)} />
+          <Text style={themed($statLabel)} text="This Month" />
         </View>
       </View>
     </View>
@@ -129,7 +125,7 @@ const $hint: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
   marginTop: 2,
   marginBottom: spacing.sm,
 })
-const $chartContainer: ThemedStyle<ViewStyle> = () => ({ position: 'relative', width: '100%' })
+const $chartContainer: ThemedStyle<ViewStyle> = () => ({ position: 'relative', width: '100%', overflow: 'hidden' })
 const $bar: ThemedStyle<ViewStyle> = () => ({ borderRadius: 6 })
 const $amountLabel: ThemedStyle<TextStyle> = ({ typography, colors }) => ({
   fontSize: 10,

@@ -1,9 +1,9 @@
 import {
-  BottomSheetBackdrop,
   BottomSheetFlatList,
   BottomSheetFooter,
   BottomSheetModal,
 } from "@gorhom/bottom-sheet";
+import { BlurBackdrop } from "@/components/common/BlurBackdrop";
 import React, { forwardRef, Ref, useImperativeHandle, useRef } from "react";
 import { Pressable, TouchableOpacity, View, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -115,7 +115,7 @@ export const SelectField = forwardRef(function SelectField(
         backgroundStyle={{ backgroundColor: colors.surface }}
         enableDismissOnClose
         backdropComponent={(props) => (
-          <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} />
+          <BlurBackdrop {...props} />
         )}
         footerComponent={
           !multiple

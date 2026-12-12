@@ -16,7 +16,7 @@ import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
 import type { FastifyInstance } from 'fastify';
 import { closeDatabase, db, openDatabase } from '../db/client.js';
-import { branches, users } from '../db/schema.js';
+import { branches, messageLogs, users } from '../db/schema.js';
 import { buildApp } from '../buildApp.js';
 import { invalidateAccess } from '../services/access.js';
 import { invalidatePlan } from '../services/plan.js';
@@ -310,6 +310,78 @@ async function run(app: FastifyInstance) {
     check(res.status === 200, 'whatsapp summary', res.body);
     res = await call('GET', '/api/whatsapp/logs?page=1&limit=10');
     check(res.status === 200, 'whatsapp logs', res.body);
+
+    console.log('split payments and invoices');
+    res = await call('POST', '/api/client/add', {
+        primaryDetails: { name: 'Split Sam', phoneNumber: '9100000050' }, planId: monthly._id, method: 'cash', amountReceived: 1000,
+        splits: [{ method: 'Cash', amount: 600 }, { method: 'UPI', amount: 300 }],
+    });
+    check(res.status === 400, 'splits must add up to the amount received', res.body);
+    res = await call('POST', '/api/client/add', {
+        primaryDetails: { name: 'Split Sam', phoneNumber: '9100000050' }, planId: monthly._id, method: 'cash', amountReceived: 1000,
+        splits: [{ method: 'Cash', amount: 600 }, { method: 'UPI', amount: 400 }],
+    });
+    check(res.status === 201 && res.body.data?.balance === 200, 'onboard with a split payment', res.body);
+    const sam = res.body.data;
+    res = await call('GET', `/api/client/clientInfo?id=${sam._id}`);
+    const samPay = res.body.data?.paymentHistory?.[0];
+    check(samPay?.method === 'Split' && samPay.splits?.length === 2 && samPay.splits.some((s: any) => s.method === 'UPI' && s.amount === 400), 'split stored with its parts', samPay);
+    res = await call('POST', '/api/client/collect-payment', { clientId: sam._id, amount: 200, method: 'Cash', splits: [{ method: 'Cash', amount: 200 }] });
+    check(res.status === 200 && res.body.data.balance === 0, 'a one-method split is a plain payment', res.body);
+    const samUrl = `/api/client/${sam._id}/payments/${samPay._id}`;
+    res = await call('PATCH', samUrl, { amount: 900, method: 'Split', reason: 'typo' });
+    check(res.status === 400, 'amount-only edit of a split must still add up', res.body);
+    res = await call('PATCH', samUrl, { amount: 900, method: 'Split', splits: [{ method: 'Cash', amount: 500 }, { method: 'Card', amount: 400 }], reason: 'typo' });
+    check(res.status === 200 && res.body.data.balance === 100, 'edit replaces the splits', res.body);
+    res = await call('GET', `/api/dashboard/revenue?from=${istDate(0)}&to=${istDate(0)}`);
+    const methods = (res.body.data?.paymentMethods ?? []).map((m: any) => m.method);
+    check(res.status === 200 && !methods.includes('Split') && methods.includes('Card'), 'revenue breakdown counts split parts by method', res.body.data?.paymentMethods);
+
+    res = await call('POST', `/api/client/${sam._id}/payments/${samPay._id}/send-invoice`);
+    check(res.status === 400 && /WhatsApp/.test(res.body.message), 'invoice needs WhatsApp switched on', res.body);
+    res = await call('POST', '/api/whatsapp/logs/00000000-0000-0000-0000-000000000000/resend');
+    check(res.status === 404, 'resending an unknown message is 404', res.body);
+    await db.insert(messageLogs).values({ branchId: gymId, memberId: sam._id, direction: 'out', phone: '919100000050', body: 'hi', status: 'sent' });
+    await db.insert(messageLogs).values({ branchId: gymId, memberId: sam._id, direction: 'in', phone: '919100000050', body: 'hello', status: 'received' });
+    const failedLog = (await db.insert(messageLogs).values({
+        branchId: gymId, memberId: sam._id, direction: 'out', phone: '919100000050', template: 'payment_invoice',
+        templateParams: ['Split Sam'], paymentId: samPay._id, status: 'failed', errorMessage: 'Number not on WhatsApp',
+    }).returning())[0];
+    res = await call('GET', `/api/client/activity?id=${sam._id}`);
+    const waItems = (res.body.data ?? []).filter((a: any) => a.activityType === 'WHATSAPP');
+    check(waItems.length === 1 && waItems[0].template === 'payment_invoice' && waItems[0].canResend === true, 'activity shows template sends only, with resend', waItems);
+    res = await call('GET', `/api/client/clientInfo?id=${sam._id}`);
+    const withStatus = res.body.data?.paymentHistory?.find((p: any) => p._id === samPay._id);
+    check(withStatus?.lastMessage?.status === 'failed' && withStatus.lastMessage.logId === failedLog.id, 'payment carries its last WhatsApp status', withStatus);
+    res = await call('POST', `/api/whatsapp/logs/${failedLog.id}/resend`);
+    check(res.status === 400 && /not connected/.test(res.body.message), 'resend needs WhatsApp switched on', res.body);
+    await call('DELETE', `/api/client/delete?id=${sam._id}`);
+
+    console.log('optional client phone');
+    res = await call('POST', '/api/client/add', { primaryDetails: { name: 'No Phone Nia', phoneNumber: '' }, planId: monthly._id, method: 'Cash', amountReceived: 0 });
+    check(res.status === 400 && /Phone number is required/.test(res.body.message), 'phone is required by default', res.body);
+    res = await call('POST', '/api/settings/clients', { requireClientPhone: 'no' });
+    check(res.status === 400, 'client setting must be true or false', res.body);
+    res = await call('POST', '/api/settings/clients', { requireClientPhone: false });
+    check(res.status === 200 && res.body.data?.requireClientPhone === false, 'phone can be made optional', res.body);
+    res = await call('GET', '/api/gym/info');
+    check(res.body.data?.requireClientPhone === false, 'gym info carries the phone setting', res.body.data?.requireClientPhone);
+    res = await call('POST', '/api/client/add', { primaryDetails: { name: 'No Phone Nia', phoneNumber: ' ' }, planId: monthly._id, method: 'Cash', amountReceived: 1000 });
+    check(res.status === 201 && res.body.data?.phoneNumber == null, 'onboard without a phone', res.body);
+    const nia = res.body.data;
+    res = await call('POST', '/api/client/add', { primaryDetails: { name: 'No Phone Noor', phoneNumber: '' }, planId: monthly._id, method: 'Cash', amountReceived: 0 });
+    check(res.status === 201, 'several clients can have no phone', res.body);
+    const noor = res.body.data;
+    res = await call('PATCH', '/api/client/update', { id: nia._id, name: 'No Phone Nia', phoneNumber: '9100000060' });
+    check(res.status === 200 && res.body.data?.phoneNumber === '9100000060', 'phone can be added later', res.body);
+    res = await call('PATCH', '/api/client/update', { id: nia._id, name: 'No Phone Nia', phoneNumber: '' });
+    check(res.status === 200 && res.body.data?.phoneNumber == null, 'phone can be removed again', res.body);
+    res = await call('POST', '/api/settings/clients', { requireClientPhone: true });
+    check(res.status === 200 && res.body.data?.requireClientPhone === true, 'phone required again', res.body);
+    res = await call('PATCH', '/api/client/update', { id: nia._id, name: 'No Phone Nia', phoneNumber: '' });
+    check(res.status === 400, 'cannot clear the phone while it is required', res.body);
+    await call('DELETE', `/api/client/delete?id=${nia._id}`);
+    await call('DELETE', `/api/client/delete?id=${noor._id}`);
 
     console.log('cron jobs');
     res = await call('POST', '/api/system/run-expiry-check', { secret: 'wrong' }, '');

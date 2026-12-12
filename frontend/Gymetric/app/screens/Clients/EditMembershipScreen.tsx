@@ -96,9 +96,9 @@ const EditMembershipScreen = ({ route }: any) => {
                     valueKey="_id"
                 />
                 <Text style={$styles.label}>Start Date</Text>
-                <Button title={format(startDate, 'dd MMM yyyy')} variant="outline" onPress={() => setDatePicker('start')} style={{ marginBottom: spacing.md, backgroundColor: colors.surface }} />
+                <Button title={format(startDate, 'dd MMM yyyy')} variant="outline" onPress={() => setDatePicker('start')} style={{ marginBottom: spacing.md }} />
                 <Text style={$styles.label}>End Date</Text>
-                <Button title={format(endDate, 'dd MMM yyyy')} variant="outline" onPress={() => setDatePicker('end')} style={{ marginBottom: spacing.md, backgroundColor: colors.surface }} />
+                <Button title={format(endDate, 'dd MMM yyyy')} variant="outline" onPress={() => setDatePicker('end')} style={{ marginBottom: spacing.md }} />
                 <TextField
                     value={totalAmount}
                     onChangeText={(val) => setTotalAmount(val.replace(/[^\d.]/g, ''))}

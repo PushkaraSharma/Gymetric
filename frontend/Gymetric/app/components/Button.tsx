@@ -6,7 +6,8 @@ import { hapticsLight } from '@/utils/haptics';
 export interface ButtonProps {
     title: string;
     onPress?: () => void;
-    variant?: 'primary' | 'outline' | 'ghost';
+    /** `outline` renders the same as `tonal`: a light indigo fill reads as a button on white cards. */
+    variant?: 'primary' | 'tonal' | 'outline' | 'ghost';
     loading?: boolean;
     disabled?: boolean;
     style?: StyleProp<ViewStyle>;
@@ -15,6 +16,11 @@ export interface ButtonProps {
     LeftAccessory?: React.ComponentType<{ style: any }>;
     RightAccessory?: React.ComponentType<{ style: any }>;
 }
+
+export const tonalColors = (theme: any, isDark: boolean) => ({
+    background: isDark ? 'rgba(99,102,241,0.18)' : theme.colors.palette.indigo50,
+    text: isDark ? theme.colors.palette.indigo300 : theme.colors.palette.indigo600,
+});
 
 export function Button({
     title,
@@ -28,41 +34,37 @@ export function Button({
     LeftAccessory,
     RightAccessory
 }: ButtonProps) {
-    const { theme } = useAppTheme();
+    const { theme, isDark } = useAppTheme();
     const styles = getStyles(theme);
+    const tonal = variant === 'tonal' || variant === 'outline';
+    const tone = tonalColors(theme, isDark);
 
     const getBackgroundColor = () => {
-        if (disabled) return theme.colors.palette.slate400;
+        if (disabled) return isDark ? theme.colors.palette.slate700 : theme.colors.palette.slate200;
         if (variant === 'primary') return theme.colors.primary;
-        return 'transparent';
-    };
-
-    const getBorderColor = () => {
-        if (disabled) return theme.colors.palette.slate400;
-        if (variant === 'outline') return theme.colors.border;
+        if (tonal) return tone.background;
         return 'transparent';
     };
 
     const getTextColor = () => {
+        if (disabled) return theme.colors.textDim;
         if (variant === 'primary') return '#FFFFFF';
-        if (variant === 'ghost') return theme.colors.textDim;
-        return theme.colors.text;
+        if (tonal) return tone.text;
+        return theme.colors.textDim;
     };
 
     return (
         <TouchableOpacity
             style={[
                 styles.container,
-                {
-                    backgroundColor: getBackgroundColor(),
-                    borderColor: getBorderColor(),
-                    borderWidth: variant === 'outline' ? 1 : 0,
-                },
+                { backgroundColor: getBackgroundColor() },
                 style,
             ]}
             onPress={() => { hapticsLight(); onPress?.(); }}
             disabled={disabled || loading}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: disabled || loading }}
         >
             {loading ? (
                 <ActivityIndicator color={getTextColor()} />

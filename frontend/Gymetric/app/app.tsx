@@ -20,6 +20,7 @@ import { Provider } from 'react-redux';
 import { store } from "./redux/Store"
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { PremiumSheet } from "@/components/premium/PremiumSheet";
+import { ConfirmProvider } from "@/components/common/ConfirmProvider";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useToastConfig } from "./components/ToastConfig"
 import { trackEvent, AnalyticsEvents } from "./services/analyticsService"
@@ -81,13 +82,16 @@ export function App() {
           <Provider store={store}>
             <ThemeProvider>
               <BottomSheetModalProvider>
-                <AppNavigator
-                  initialState={initialNavigationState}
-                  onStateChange={onNavigationStateChange}
-                />
-                <ToastApp />
-                <PremiumSheet />
+                <ConfirmProvider>
+                  <AppNavigator
+                    initialState={initialNavigationState}
+                    onStateChange={onNavigationStateChange}
+                  />
+                  <PremiumSheet />
+                </ConfirmProvider>
               </BottomSheetModalProvider>
+              {/* After the sheet portal so toasts stay above open sheets. */}
+              <ToastApp />
             </ThemeProvider>
           </Provider>
         </KeyboardProvider>

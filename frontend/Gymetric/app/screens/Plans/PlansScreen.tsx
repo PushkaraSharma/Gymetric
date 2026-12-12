@@ -107,7 +107,7 @@ const PlansScreen = () => {
             <Button
               title="Call us"
               variant="outline"
-              icon={<Phone size={18} color={colors.text} />}
+              icon={<Phone size={18} color={colors.primary} />}
               onPress={() => contactSales({ gymName: gym?.name, channel: 'call' })}
             />
             <Text

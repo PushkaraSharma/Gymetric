@@ -6,17 +6,19 @@ import { ThemedStyle } from '@/theme/types'
 import ProfileInitialLogo from '@/components/ProfileInitialLogo'
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { formatPhone } from '@/utils/Helper'
+import { membershipStatusTheme } from '@/utils/membershipStatusTheme'
 
 type Props = {
     client: any
-    onPress: () => void
+    onPress: (client: any) => void
     /** Rounds the top or bottom corners so a run of rows reads as one block. */
     first?: boolean
     last?: boolean
     /** Why this client needs attention, shown in place of the plan line. */
     note?: { text: string; tone: 'warning' | 'error' }
     /** Quick action shown in place of the status. */
-    action?: { label: string; onPress: () => void }
+    action?: { label: string; kind: string }
+    onAction?: (client: any, kind: string) => void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -29,24 +31,14 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 /** One client in the Clients list: avatar, name, phone, plan line, and a status or quick action. */
-export function ClientListCard({ client, onPress, first, last, note, action }: Props) {
-    const { theme: { colors }, themed } = useAppTheme()
-
-    const statusColor = (() => {
-        switch (client.membershipStatus) {
-            case 'active': return colors.success
-            case 'trial':
-            case 'paused': return colors.primary
-            case 'expired':
-            case 'trial_expired': return colors.error
-            default: return colors.textDim
-        }
-    })()
+function ClientListCardBase({ client, onPress, first, last, note, action, onAction }: Props) {
+    const { theme: { colors }, themed, isDark } = useAppTheme()
 
     const endDate = client.activeMembership?.endDate ? parseISO(client.activeMembership.endDate) : null
     const daysLeft = endDate ? differenceInCalendarDays(endDate, new Date()) : null
     const active = client.membershipStatus === 'active'
     const endingSoon = active && daysLeft !== null && daysLeft >= 0 && daysLeft <= 7
+    const statusColor = membershipStatusTheme({ status: client.membershipStatus, daysLeft: active ? daysLeft : null }, isDark).pillText
     const planName = client.activeMembership?.planName
     const balance = client.balance || 0
 
@@ -60,7 +52,7 @@ export function ClientListCard({ client, onPress, first, last, note, action }: P
 
     return (
         <Pressable
-            onPress={onPress}
+            onPress={() => onPress(client)}
             style={({ pressed }) => [
                 themed($row),
                 first && $first,
@@ -72,7 +64,7 @@ export function ClientListCard({ client, onPress, first, last, note, action }: P
             <ProfileInitialLogo name={client.name} size={40} imageUrl={client.profilePicture} sideMargin={false} />
             <View style={{ flex: 1, minWidth: 0 }}>
                 <Text weight="semiBold" size="sm" numberOfLines={1}>{client.name}</Text>
-                <Text size="xxs" style={{ color: colors.textDim }}>{formatPhone(client.phoneNumber)}</Text>
+                {client.phoneNumber ? <Text size="xxs" style={{ color: colors.textDim }}>{formatPhone(client.phoneNumber)}</Text> : null}
                 {planName || planLine ? (
                     <Text size="xxs" numberOfLines={2} style={{ color: colors.textDim }}>
                         {planName ?? ''}{planName && planLine ? ' · ' : ''}{planLine}
@@ -80,7 +72,7 @@ export function ClientListCard({ client, onPress, first, last, note, action }: P
                 ) : null}
             </View>
             {action ? (
-                <Pressable onPress={action.onPress} hitSlop={6} style={[$actionPill, { borderColor: colors.primary }]}>
+                <Pressable onPress={() => onAction?.(client, action.kind)} hitSlop={6} style={[$actionPill, { borderColor: colors.primary }]}>
                     <Text size="xs" weight="semiBold" style={{ color: colors.primary }}>{action.label}</Text>
                 </Pressable>
             ) : (
@@ -99,6 +91,19 @@ export function ClientListCard({ client, onPress, first, last, note, action }: P
         </Pressable>
     )
 }
+
+// Rows are rebuilt on every search keystroke; note and action are fresh objects each time, so compare them by value.
+export const ClientListCard = React.memo(ClientListCardBase, (a, b) =>
+    a.client === b.client &&
+    a.onPress === b.onPress &&
+    a.onAction === b.onAction &&
+    a.first === b.first &&
+    a.last === b.last &&
+    a.note?.text === b.note?.text &&
+    a.note?.tone === b.note?.tone &&
+    a.action?.label === b.action?.label &&
+    a.action?.kind === b.action?.kind,
+)
 
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
     flexDirection: 'row',

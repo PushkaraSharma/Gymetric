@@ -20,6 +20,8 @@ export type ClientOnBoardingType = {
     discount?: number,
     amountReceived: number,
     method: string,
+    // Picker state from PaymentMethodSplit; one entry means a single method.
+    splits?: { method: string, amount: number }[],
     paymentReceived?: boolean,
     startDate: Date
 }
@@ -31,6 +33,7 @@ export type MembershipRenewType = {
     discount?: number,
     amountReceived: number,
     method: string,
+    splits?: { method: string, amount: number }[],
     paymentReceived?: boolean,
     startDate: Date,
     dependents: DependentType[]

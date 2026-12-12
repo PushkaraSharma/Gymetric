@@ -1,5 +1,5 @@
 import { FlatList, Pressable, View, ViewStyle, TextStyle, RefreshControl, TouchableOpacity } from 'react-native'
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from '@/components/Text'
 import { ThemedStyle } from '@/theme/types'
@@ -46,6 +46,8 @@ const ClientsList = ({ route }: any) => {
   const can = usePermissions()
 
   const [searchText, setSearchText] = useState('')
+  // The box updates on every keystroke; filtering hundreds of clients waits until typing pauses.
+  const search = useDeferredValue(searchText.trim().toLowerCase())
   const selectedFilter = (route?.params?.filter ?? 'All Clients') as StatusFilterId
   const [sortKey, setSortKey] = useState<SortKey>('name_asc')
   const [selectedPlans, setSelectedPlans] = useState<string[]>([])
@@ -104,7 +106,6 @@ const ClientsList = ({ route }: any) => {
     if (!clients?.length) return []
     const now = new Date()
     const sevenDaysFromNow = addDays(now, 7)
-    const search = searchText.trim().toLowerCase()
     let list = search
       ? clients.filter((c: any) => c.name?.toLowerCase().includes(search) || c.phoneNumber?.includes(search))
       : clients
@@ -117,12 +118,12 @@ const ClientsList = ({ route }: any) => {
     )
 
     return sortClients(list, sortKey)
-  }, [clients, selectedFilter, searchText, sortKey, genderFilter, selectedPlans])
+  }, [clients, selectedFilter, search, sortKey, genderFilter, selectedPlans])
 
   // On the plain "All Clients" view, clients who need the owner today come first.
   const rows = useMemo<Row[]>(() => {
     const all: Row[] = filteredClients.map((client: any) => ({ kind: 'client', client }))
-    if (selectedFilter !== 'All Clients' || searchText.trim()) return all
+    if (selectedFilter !== 'All Clients' || search) return all
     const now = new Date()
     const urgent: (Row & { kind: 'client' })[] = []
     const rest: Row[] = []
@@ -138,16 +139,44 @@ const ClientsList = ({ route }: any) => {
       ...urgent,
       ...(rest.length ? [{ kind: 'header', title: `Everyone else · ${rest.length}` } as Row, ...rest] : []),
     ]
-  }, [filteredClients, selectedFilter, searchText])
+  }, [filteredClients, selectedFilter, search])
 
-  const actionFor = (client: any, attention?: Attention) => {
-    if (attention?.action === 'renew' && can('clients.renew'))
-      return { label: 'Renew', onPress: () => navigate('Renew Membership', { client }) }
-    if (attention?.action === 'collect' && can('clients.collect') && client.role !== 'dependent')
-      // Collect opens on the client's profile, so the owner sees the dues and payments behind it.
-      return { label: 'Collect', onPress: () => navigate('Client Profile', { data: client, openCollect: true }) }
-    return undefined
-  }
+  const openClient = useCallback((client: any) => navigate('Client Profile', { data: client }), [])
+  const runAction = useCallback((client: any, kind: string) => {
+    if (kind === 'renew') navigate('Renew Membership', { client })
+    // Collect opens on the client's profile, so the owner sees the dues and payments behind it.
+    else navigate('Client Profile', { data: client, openCollect: true })
+  }, [])
+
+  const renderRow = useCallback(({ item: row, index }: { item: Row; index: number }) => {
+    const actionFor = (client: any, attention?: Attention) => {
+      if (attention?.action === 'renew' && can('clients.renew')) return { label: 'Renew', kind: 'renew' }
+      if (attention?.action === 'collect' && can('clients.collect') && client.role !== 'dependent') return { label: 'Collect', kind: 'collect' }
+      return undefined
+    }
+    return row.kind === 'header' ? (
+    <Text size="xs" weight="semiBold" style={[themed($sectionLabel), { color: row.attention ? colors.warning : colors.textDim }]}>
+      {row.title}
+    </Text>
+  ) : (
+    <ClientListCard
+      client={row.client}
+      first={index === 0 || rows[index - 1].kind === 'header'}
+      last={index === rows.length - 1 || rows[index + 1].kind === 'header'}
+      onPress={openClient}
+      note={row.attention ? { text: row.attention.text, tone: row.attention.tone } : undefined}
+      action={actionFor(row.client, row.attention)}
+      onAction={runAction}
+    />
+  )
+  }, [rows, themed, colors, openClient, runAction, can])
+
+  const listHeader = useMemo(() => (
+    <View style={themed($stickyHeader)}>
+      <ClientSearchBar value={searchText} onChangeText={setSearchText} />
+      <ClientFilterChips filters={filters} selected={selectedFilter} onSelect={handleSelectFilter} />
+    </View>
+  ), [themed, searchText, filters, selectedFilter, handleSelectFilter])
 
   const applyFilters = (plans: string[], gender: GenderFilter) => {
     setSelectedPlans(plans)
@@ -202,35 +231,20 @@ const ClientsList = ({ route }: any) => {
           <FlatList
             style={{ flex: 1 }}
             data={rows}
-            keyExtractor={(row) => row.kind === 'header' ? row.title : (row.client._id || row.client.phoneNumber)}
-            renderItem={({ item: row, index }) => row.kind === 'header' ? (
-              <Text size="xs" weight="semiBold" style={[themed($sectionLabel), { color: row.attention ? colors.warning : colors.textDim }]}>
-                {row.title}
-              </Text>
-            ) : (
-              <ClientListCard
-                client={row.client}
-                first={index === 0 || rows[index - 1].kind === 'header'}
-                last={index === rows.length - 1 || rows[index + 1].kind === 'header'}
-                onPress={() => navigate('Client Profile', { data: row.client })}
-                note={row.attention ? { text: row.attention.text, tone: row.attention.tone } : undefined}
-                action={actionFor(row.client, row.attention)}
-              />
-            )}
+            keyExtractor={(row) => row.kind === 'header' ? `header:${row.attention ? 'attention' : 'rest'}` : row.client._id}
+            renderItem={renderRow}
+            initialNumToRender={12}
+            windowSize={7}
             contentContainerStyle={{ paddingBottom: 120 }}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             nestedScrollEnabled
             stickyHeaderIndices={[0]}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={() => getClients(true)} tintColor={colors.primary} colors={[colors.primary]} />
             }
-            ListHeaderComponent={
-              <View style={themed($stickyHeader)}>
-                <ClientSearchBar value={searchText} onChangeText={setSearchText} />
-                <ClientFilterChips filters={filters} selected={selectedFilter} onSelect={handleSelectFilter} />
-              </View>
-            }
+            ListHeaderComponent={listHeader}
             ListHeaderComponentStyle={{ backgroundColor: colors.background }}
             ListEmptyComponent={
               <View style={themed($empty)}>

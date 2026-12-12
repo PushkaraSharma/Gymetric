@@ -1,6 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import dayjs from 'dayjs';
-import { and, count, countDistinct, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, countDistinct, desc, eq, gt, gte, inArray, isNull, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { activities, attendance, memberships, membershipMembers, members, payments } from '../db/schema.js';
 import { compact, serializeActivity } from '../db/serializers.js';
@@ -17,6 +17,7 @@ import {
 import { cache, getCacheKey } from "../utils/cache.js";
 import { can, forbid } from "../services/access.js";
 import { getNowIST } from "../utils/timeUtils.js";
+import { methodBreakdown } from "../services/paymentReceipt.js";
 
 const withoutRevenue = (data: Record<string, any>) => {
     const {
@@ -126,22 +127,26 @@ const membersOfMembershipsEnding = async (gymId: string, from: Date, toExclusive
     return [...new Set([...payers, ...onPlan].map((r) => r.id))];
 };
 
-const getRevenueTrend = async (gymId: string, today: Date) => {
-    const sixMonthsAgo = getSixMonthsAgoStart(today);
+// Always six IST calendar months, oldest first, with empty months as zero so the chart keeps its shape.
+const getRevenueTrend = async (gymId: string) => {
+    const firstMonth = getNowIST().startOf('month').subtract(5, 'month');
     const year = sql<number>`extract(year from ${payments.paidAt} at time zone ${IST_SQL})`.mapWith(Number);
     const month = sql<number>`extract(month from ${payments.paidAt} at time zone ${IST_SQL})`.mapWith(Number);
 
     const rows = await db.select({ year, month, total: sumOf(payments.amount) })
         .from(payments)
-        .where(and(eq(payments.branchId, gymId), gte(payments.paidAt, sixMonthsAgo)))
-        .groupBy(year, month)
-        .orderBy(year, month);
+        .where(and(eq(payments.branchId, gymId), gte(payments.paidAt, firstMonth.toDate())))
+        .groupBy(year, month);
 
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return rows.map(item => ({
-        label: months[item.month - 1],
-        amount: item.total
-    }));
+    const totals = new Map(rows.map((r) => [`${r.year}-${r.month}`, r.total]));
+    return Array.from({ length: 6 }, (_, i) => {
+        const m = firstMonth.add(i, 'month');
+        return {
+            label: m.format('MMM'),
+            year: m.year(),
+            amount: totals.get(`${m.year()}-${m.month() + 1}`) ?? 0,
+        };
+    });
 };
 
 // Check-ins and the viewer's own collections change by the minute, so they skip the summary cache.
@@ -174,9 +179,7 @@ const liveMetrics = async (gymId: string, userId: string) => {
             .where(and(mine, gte(payments.paidAt, today), lt(payments.paidAt, tomorrow))),
         db.select({ total: sumOf(payments.amount), count: count() }).from(payments)
             .where(and(mine, gte(payments.paidAt, monthStart))),
-        db.select({ method: payments.method, total: sumOf(payments.amount) }).from(payments)
-            .where(and(mine, gte(payments.paidAt, today), lt(payments.paidAt, tomorrow)))
-            .groupBy(payments.method),
+        methodBreakdown(and(mine, gte(payments.paidAt, today), lt(payments.paidAt, tomorrow))),
     ]);
     return {
         checkedInToday: checkedIn?.value ?? 0,
@@ -230,7 +233,6 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
             revCurrentVal,
             revLastVal,
             [{ value: payingCount }],
-            ended30Ids,
             ended14Ids,
             newlyJoinedCurrent,
             newlyJoinedLastMTD,
@@ -260,12 +262,11 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
             paymentTotal(gymId, startOfLast, lastMtdExclusive),
             db.select({ value: countDistinct(payments.memberId) }).from(payments)
                 .where(and(eq(payments.branchId, gymId), gte(payments.paidAt, startOfCurrent))),
-            membersOfMembershipsEnding(gymId, thirtyDaysAgo, tomorrow),
             membersOfMembershipsEnding(gymId, fourteenDaysAgo, tomorrow),
             countMembers(gymId, gte(members.createdAt, startOfCurrent)),
             countMembers(gymId, and(gte(members.createdAt, startOfLast), lt(members.createdAt, lastMtdExclusive))),
             db.select().from(activities).where(eq(activities.branchId, gymId)).orderBy(desc(activities.date)).limit(10),
-            getRevenueTrend(gymId, today),
+            getRevenueTrend(gymId),
             paymentTotal(gymId, today, tomorrow),
             db.select({ total: sumOf(members.balance), count: count() }).from(members)
                 .where(and(eq(members.branchId, gymId), gt(members.balance, 0))),
@@ -273,9 +274,7 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
             db.select({ value: count() }).from(members)
                 .innerJoin(memberships, eq(memberships.id, members.activeMembershipId))
                 .where(activeEndingWhere(gymId, today, lt(memberships.endDate, tomorrow))),
-            db.select({ method: payments.method, total: sumOf(payments.amount), count: count() }).from(payments)
-                .where(todayPayments)
-                .groupBy(payments.method),
+            methodBreakdown(todayPayments),
             db.select({ _id: members.id, name: members.name, balance: members.balance }).from(members)
                 .where(and(eq(members.branchId, gymId), gt(members.balance, 0)))
                 .orderBy(desc(members.balance))
@@ -291,22 +290,8 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
                 .orderBy(desc(count()), desc(sql`coalesce(sum(${memberships.totalAmount}), 0)`)),
         ]);
 
-        const [renewedCount, recentlyExpiredCount] = await Promise.all([
-            ended30Ids.length
-                ? countMembers(gymId, and(
-                    inArray(members.id, ended30Ids),
-                    or(
-                        inArray(members.membershipStatus, ['active', 'future', 'trial', 'paused']),
-                        isNotNull(members.upcomingMembershipId),
-                    ),
-                ))
-                : 0,
-            ended14Ids.length
-                ? countMembers(gymId, and(inArray(members.id, ended14Ids), inArray(members.membershipStatus, ['expired', 'trial_expired'])))
-                : 0,
-        ]);
-        const retentionRate = ended30Ids.length > 0
-            ? parseFloat(((renewedCount / ended30Ids.length) * 100).toFixed(1))
+        const recentlyExpiredCount = ended14Ids.length
+            ? await countMembers(gymId, and(inArray(members.id, ended14Ids), inArray(members.membershipStatus, ['expired', 'trial_expired'])))
             : 0;
         const avgRevenuePerMember = payingCount > 0
             ? parseFloat((revCurrentVal / payingCount).toFixed(0))
@@ -349,7 +334,6 @@ export const getDashboardSummary = async (request: FastifyRequest, reply: Fastif
             recentlyExpiredMembers: recentlyExpiredCount,
             expiringIn7Days: expiringSoon,
             expiringMembersList: expiringMembers,
-            retentionRate,
             avgRevenuePerMember,
             revenueTrend,
             revenueThisMonth: {
@@ -442,9 +426,7 @@ export const getRevenueStats = async (request: FastifyRequest, reply: FastifyRep
         const day = sql<string>`to_char(${payments.paidAt} at time zone ${IST_SQL}, 'YYYY-MM-DD')`;
         const [dailyRaw, paymentMethodsRaw, transactionsRaw, [{ total }]] = await Promise.all([
             db.select({ day, amount: sumOf(payments.amount) }).from(payments).where(inRange).groupBy(day).orderBy(day),
-            db.select({ method: payments.method, total: sumOf(payments.amount), count: count() }).from(payments)
-                .where(inRange)
-                .groupBy(payments.method),
+            methodBreakdown(inRange),
             transactionsQuery,
             db.select({ total: sumOf(payments.amount) }).from(payments).where(inRange),
         ]);

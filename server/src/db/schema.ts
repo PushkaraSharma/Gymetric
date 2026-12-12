@@ -109,6 +109,7 @@ export const branchSettings = pgTable("branch_settings", {
     receiptSignature: text("receipt_signature"),
     receiptFooterNote: text("receipt_footer_note").notNull().default("Thank you for training with us!"),
     receiptShowGymAddress: boolean("receipt_show_gym_address").notNull().default(true),
+    requireClientPhone: boolean("require_client_phone").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
 });
@@ -138,7 +139,8 @@ export const members = pgTable("members", {
     legacyMongoId: legacyId(),
     branchId: uuid("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    phoneNumber: text("phone_number").notNull(),
+    // Null when the gym lets clients be added without a phone (branch_settings.require_client_phone).
+    phoneNumber: text("phone_number"),
     age: integer("age"),
     birthday: ts("birthday"),
     anniversaryDate: ts("anniversary_date"),
@@ -217,6 +219,15 @@ export const payments = pgTable("payments", {
     index("payments_branch_paid").on(t.branchId, t.paidAt),
     index("payments_member").on(t.memberId, t.paidAt),
 ]);
+
+// One row per method when a payment was shared across methods (payments.method is then `Split`).
+// Single-method payments have no rows here.
+export const paymentSplits = pgTable("payment_splits", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentId: uuid("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+    method: text("method").notNull(),
+    amount: doublePrecision("amount").notNull(),
+}, (t) => [index("payment_splits_payment").on(t.paymentId)]);
 
 export const activities = pgTable("activities", {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -355,6 +366,10 @@ export const messageLogs = pgTable("message_logs", {
     phone: text("phone"),
     body: text("body"),
     template: text("template"),
+    // What a template send needs to be sent again: its body params, text header and the payment whose receipt it carried.
+    templateParams: jsonb("template_params").$type<string[]>(),
+    headerText: text("header_text"),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
     status: text("status").notNull(),
     summary: text("summary"),
     providerMessageId: text("provider_message_id").unique(),
@@ -364,6 +379,8 @@ export const messageLogs = pgTable("message_logs", {
     seenAt: ts("seen_at"),
     sentByUserId: uuid("sent_by_user_id").references(() => users.id, { onDelete: "set null" }),
     sentAt: ts("sent_at").notNull().defaultNow(),
+    // How many times this message was sent; a retry rewrites the row and adds one.
+    attempts: integer("attempts").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
 }, (t) => [
@@ -371,4 +388,5 @@ export const messageLogs = pgTable("message_logs", {
     index("message_logs_member_sent").on(t.memberId, t.sentAt),
     index("message_logs_branch_phone").on(t.branchId, t.phone, t.sentAt),
     index("message_logs_unread").on(t.branchId, t.direction, t.seenAt),
+    index("message_logs_payment").on(t.paymentId, t.sentAt),
 ]);

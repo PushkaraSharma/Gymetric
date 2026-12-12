@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, View, ViewStyle } from "react-native";
 import { useAppTheme } from "@/theme/context";
 import { ThemedStyle } from "@/theme/types";
 import React, { useRef } from "react";
+import { requiresClientPhone } from "@/utils/Helper";
 
 type AddMemberCardProps = {
     item: any;
@@ -65,7 +66,7 @@ const DependentCard = ({ item, index, updateDependent, duplicateNo, updateExisti
                                     keyboardType='number-pad'
                                     autoCapitalize="words"
                                     autoCorrect={false}
-                                    placeholder="Phone"
+                                    placeholder={requiresClientPhone() ? 'Phone' : 'Phone (optional)'}
                                     maxLength={10}
                                     returnKeyType="done"
                                 />

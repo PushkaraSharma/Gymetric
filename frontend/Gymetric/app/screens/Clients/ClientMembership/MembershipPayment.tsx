@@ -1,11 +1,11 @@
 import { rupees } from '@/utils/money'
-import { Pressable, TextInput, View, ViewStyle } from 'react-native'
+import { TextInput, View, ViewStyle } from 'react-native'
+import { PaymentMethodSplit, splitsMethod } from '@/components/payments/PaymentMethodSplit'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import React, { FC, useEffect } from 'react'
 import { Text } from '@/components/Text'
 import { spacing } from '@/theme/spacing'
-import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { ClientOnBoardingType, MembershipRenewType } from '@/utils/types'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
 import { Check, Wallet, AlertCircle } from 'lucide-react-native'
@@ -18,13 +18,6 @@ type Props = {
     form: ClientOnBoardingType | MembershipRenewType,
     selectedMembership: { [key: string]: any }
 }
-
-const METHODS = [
-    { id: 'Cash', icon: 'cash-multiple' as const },
-    { id: 'UPI', icon: 'qrcode-scan' as const },
-    { id: 'Card', icon: 'credit-card' as const },
-    { id: 'Transfer', icon: 'bank' as const },
-]
 
 const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) => {
     const { theme: { colors }, themed } = useAppTheme()
@@ -59,6 +52,8 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
     }
 
     const balanceDue = Math.max(0, (form.amount || 0) - (form.amountReceived || 0))
+    const received = form.amountReceived ?? form.amount ?? 0
+    const splits = form.splits?.length ? form.splits : [{ method: form.method || 'Cash', amount: 0 }]
     const startLabel = 'startDate' in form && form.startDate ? formatDate(form.startDate, 'dd MMM yyyy') : null
     // Shown before charging so the owner can check the term; starts today when no date was picked.
     const endDate = membershipEndDate(new Date(('startDate' in form && form.startDate) || Date.now()), selectedMembership)
@@ -156,28 +151,18 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                 ) : null}
             </View>
 
-            <ClientSectionLabel title="Payment Method" />
-
-            <View style={themed($methodGrid)}>
-                {METHODS.map(({ id, icon }) => {
-                    const selected = form.method === id
-                    return (
-                        <Pressable
-                            key={id}
-                            style={[themed($methodChip), selected && { borderColor: colors.primary, backgroundColor: colors.primaryBackground }]}
-                            onPress={() => handleForm('method', id)}
-                        >
-                            <MaterialCommunityIcons name={icon} size={28} color={selected ? colors.primary : colors.textDim} />
-                            <Text size="xs" weight={selected ? 'semiBold' : 'normal'} style={{ marginTop: 6, color: selected ? colors.primary : colors.textDim }}>{id}</Text>
-                            {selected && (
-                                <View style={[themed($methodCheck), { backgroundColor: colors.primary }]}>
-                                    <Check size={10} color={colors.background} />
-                                </View>
-                            )}
-                        </Pressable>
-                    )
-                })}
-            </View>
+            {received > 0 ? (
+                <View style={{ marginTop: spacing.sm, marginBottom: spacing.md }}>
+                    <PaymentMethodSplit
+                        total={received}
+                        splits={splits}
+                        onChange={(next) => {
+                            handleForm('splits', next)
+                            handleForm('method', splitsMethod(next))
+                        }}
+                    />
+                </View>
+            ) : null}
 
             <View style={[themed($footerNote), { marginBottom: spacing.xl }]}>
                 <Wallet size={16} color={colors.textDim} />
@@ -222,35 +207,6 @@ const $hint: ThemedStyle<ViewStyle> = ({ spacing }) => ({
     marginTop: spacing.sm,
     padding: spacing.sm,
     borderRadius: 10,
-})
-
-const $methodGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-})
-
-const $methodChip: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-    width: '47%',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: spacing.md,
-    position: 'relative',
-})
-
-const $methodCheck: ThemedStyle<ViewStyle> = () => ({
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
 })
 
 const $footerNote: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

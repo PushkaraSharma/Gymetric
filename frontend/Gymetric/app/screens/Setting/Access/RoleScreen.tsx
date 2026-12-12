@@ -1,4 +1,5 @@
-import { Alert, Platform, ScrollView, View, ViewStyle } from 'react-native'
+import { Platform, ScrollView, View, ViewStyle } from 'react-native'
+import { useConfirm } from '@/components/common/ConfirmProvider'
 import React, { useMemo, useState } from 'react'
 import { useRoute } from '@react-navigation/native'
 import Toast from 'react-native-toast-message'
@@ -16,6 +17,7 @@ import type { PermissionInfo, RoleRow } from './AccessControlScreen'
 
 const RoleScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
+  const confirm = useConfirm()
   const params = useRoute<any>().params ?? {}
   const role: RoleRow | undefined = params.role
   const catalog: PermissionInfo[] = params.catalog ?? []
@@ -48,22 +50,20 @@ const RoleScreen = () => {
     }
   }
 
-  const remove = () => {
+  const remove = async () => {
     if (!role) return
-    Alert.alert('Delete role?', `${role.name} will be removed. Staff on it must be moved first.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          const response = await api.deleteRole(role._id)
-          if (response.kind === 'ok') {
-            Toast.show({ type: 'success', text1: 'Role deleted' })
-            goBack()
-          }
-        },
-      },
-    ])
+    const ok = await confirm({
+      title: 'Delete role?',
+      message: `${role.name} will be removed. Staff on it must be moved first.`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    })
+    if (!ok) return
+    const response = await api.deleteRole(role._id)
+    if (response.kind === 'ok') {
+      Toast.show({ type: 'success', text1: 'Role deleted' })
+      goBack()
+    }
   }
 
   return (

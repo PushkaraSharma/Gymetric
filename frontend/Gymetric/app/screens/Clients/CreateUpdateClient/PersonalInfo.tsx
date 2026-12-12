@@ -14,6 +14,8 @@ import { SelectField } from '@/components/SelectField'
 import { ONBOARDING_PURPOSES } from '@/utils/Constants'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
 import { spacing } from '@/theme/spacing'
+import { useAppSelector } from '@/redux/Hooks'
+import { selectGymInfo } from '@/redux/state/GymStates'
 
 type Props = {
     handleForm: (field: string, value: any) => void,
@@ -25,13 +27,19 @@ type Props = {
 
 const PersonalInfo: FC<Props> = ({ handleForm, form, setDatePicker, isUpdate, validNumber }) => {
     const { theme: { colors, spacing, typography }, themed } = useAppTheme()
-    const { showImagePickerOptions, ImagePickerSheet } = useImagePicker()
+    const { pickImageFromCamera } = useImagePicker()
     const phoneRef = useRef<any>(null)
+    const requirePhone = useAppSelector(selectGymInfo)?.requireClientPhone !== false
+
+    const takePhoto = async () => {
+        const result = await pickImageFromCamera()
+        if (result?.uri) handleForm('profilePicture', result.uri)
+    }
 
     return (
         <View>
             <View style={themed($photoSection)}>
-                <Pressable onPress={() => showImagePickerOptions((uri) => handleForm('profilePicture', uri))}>
+                <Pressable onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Take client photo">
                     <View style={themed($photoRing)}>
                         {form.profilePicture ? (
                             <Image source={{ uri: form.profilePicture }} style={$photo} resizeMode="cover" />
@@ -67,8 +75,8 @@ const PersonalInfo: FC<Props> = ({ handleForm, form, setDatePicker, isUpdate, va
                 containerStyle={themed($field)}
                 keyboardType="number-pad"
                 maxLength={10}
-                label="Phone Number"
-                isRequired
+                label={requirePhone ? 'Phone Number' : 'Phone Number (optional)'}
+                isRequired={requirePhone}
                 placeholder="10-digit mobile"
             />
             <Text style={themed($label)}>Gender</Text>
@@ -132,8 +140,6 @@ const PersonalInfo: FC<Props> = ({ handleForm, form, setDatePicker, isUpdate, va
                     containerStyle={{ marginBottom: spacing.xl }}
                 />
             </View>
-
-            <ImagePickerSheet />
         </View>
     )
 }

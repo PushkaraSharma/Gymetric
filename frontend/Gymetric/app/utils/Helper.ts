@@ -17,12 +17,22 @@ export function openLinkInBrowser(url: string) {
 };
 
 export const alreadyExists = (ph: string) => {
+  if (!ph) return false;
   const allClients = store.getState().GymStates.allClients;
   return allClients?.some((item) => item.phoneNumber === ph);
 };
 
+// Gyms can make the client phone optional in Settings > Client preferences.
+export const requiresClientPhone = () => store.getState().GymStates.gymInfo?.requireClientPhone !== false;
+
+// A phone is valid when it has 10 digits, or is blank and the gym doesn't require one.
+export const phoneOk = (phone?: string | null, required = requiresClientPhone()) => {
+  const value = (phone ?? '').trim();
+  return value.length === 10 || (!required && !value);
+};
+
 export const validateNextStep = (form: ClientOnBoardingType, selectedMembership: { [key: string]: any }[]) => {
-  const invalidDependent = form.dependents.find(dep => !dep.name?.trim() || !(dep.phoneNumber.length === 10));
+  const invalidDependent = form.dependents.find(dep => !dep.name?.trim() || !phoneOk(dep.phoneNumber));
   if (invalidDependent) {
     Toast.show({ type: 'error', text1: 'Incomplete depedent details' });
     return false;

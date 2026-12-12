@@ -1,0 +1,1 @@
+ALTER TABLE "message_logs" ADD COLUMN "attempts" integer DEFAULT 1 NOT NULL;
