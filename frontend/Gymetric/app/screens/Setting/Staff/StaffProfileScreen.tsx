@@ -17,9 +17,19 @@ import { useFeature, usePermission } from '@/utils/permissions'
 import { formatPhone } from '@/utils/Helper'
 import { UpsellCard } from '@/components/premium/UpsellCard'
 import { formatShift, formatTimeOfDay, isoDay, isoMonth, WEEKDAYS_SHORT } from '@/utils/time'
+import { shiftStatusLabel, StaffAttendanceStatus, StaffShiftCheckIn, StaffShiftStatus } from '@/utils/staffShift'
 import { shareInvite } from './StaffFormScreen'
 
-type Day = { date: string; status: 'in' | 'out' | 'absent' | 'off' | 'pending'; late: boolean; punches: number; firstIn: string | null }
+type Day = {
+  date: string
+  status: 'in' | 'out' | 'absent' | 'off' | 'pending'
+  late: boolean
+  punches: number
+  firstIn: string | null
+  attendanceStatus: StaffAttendanceStatus
+  shifts: StaffShiftCheckIn[]
+}
+type Summary = { present: number; late: number; absent: number; off: number; partial: number; workedMinutes: number }
 
 const monthLabel = (month: string) =>
   new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -40,18 +50,24 @@ const StaffProfileScreen = () => {
   const [person, setPerson] = useState<any | null>(null)
   const [month, setMonth] = useState(isoMonth())
   const [days, setDays] = useState<Day[] | null>(null)
-  const [summary, setSummary] = useState<{ present: number; late: number; absent: number; off: number } | null>(null)
+  const [summary, setSummary] = useState<Summary | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [todayShifts, setTodayShifts] = useState<StaffShiftCheckIn[]>([])
   const [punches, setPunches] = useState<any[]>([])
 
   const loadPerson = useCallback(async () => {
     const [info, today] = await Promise.all([api.getStaff(staffId), tracksAttendance ? api.staffAttendance(staffId, isoDay()) : null])
     if (info.kind === 'ok') setPerson(info.data)
-    if (today?.kind === 'ok') setPunches(today.data?.punches ?? [])
+    if (today?.kind === 'ok') {
+      setPunches(today.data?.punches ?? [])
+      setTodayShifts(today.data?.shifts ?? [])
+    }
   }, [staffId, tracksAttendance])
 
   const loadMonth = useCallback(async () => {
     if (!tracksAttendance) return
     setDays(null)
+    setSelected(null)
     const response = await api.staffMonth(staffId, month)
     if (response.kind === 'ok') {
       setDays(response.data?.days ?? [])
@@ -94,12 +110,16 @@ const StaffProfileScreen = () => {
   const daysInMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0).getDate()
   const byDate = new Map((days ?? []).map((d) => [d.date, d]))
   const isCurrentMonth = month === isoMonth()
+  // The day dot follows CoreWave's day status; a partly worked day (some shifts missed) reads as late/amber.
   const dayColor = (day: Day) =>
-    day.status === 'off' ? colors.palette.slate300
-      : day.status === 'absent' ? colors.error
-        : day.status === 'pending' ? 'transparent'
-        : day.late ? colors.warning
-          : colors.success
+    day.attendanceStatus === 'week_off' ? colors.palette.slate300
+      : day.attendanceStatus === 'absent' ? colors.error
+        : day.attendanceStatus === 'none' ? 'transparent'
+          : day.attendanceStatus === 'late' || day.attendanceStatus === 'partial' ? colors.warning
+            : colors.success
+  const shiftColor = (status: StaffShiftStatus) =>
+    status === 'present' ? colors.success : status === 'late' ? colors.warning : status === 'absent' ? colors.error : colors.border
+  const picked = selected ? byDate.get(selected) : undefined
 
   return (
     <Screen preset="fixed" contentContainerStyle={{ flex: 1 }} safeAreaEdges={['bottom']}>
@@ -155,7 +175,14 @@ const StaffProfileScreen = () => {
               <Text weight="semiBold" text="Today" />
               {punches.length === 0 ? (
                 <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="No punches yet today." />
-              ) : punches.map((item) => (
+              ) : null}
+              {todayShifts.map((shift) => (
+                <View key={`${shift.start}-${shift.end}`} style={themed($punch)}>
+                  <Text size="xs" text={formatShift(shift)} />
+                  <Text size="xs" weight="semiBold" style={{ color: shiftColor(shift.status) }} text={shiftStatusLabel(shift)} />
+                </View>
+              ))}
+              {punches.length > 0 ? punches.map((item) => (
                 <View key={item._id} style={themed($punch)}>
                   <View>
                     <Text
@@ -171,7 +198,7 @@ const StaffProfileScreen = () => {
                     </Pressable>
                   )}
                 </View>
-              ))}
+              )) : null}
               {canPunch && <Button title="Record punch" variant="outline" onPress={punch} style={{ marginTop: spacing.sm }} />}
             </View>
 
@@ -191,7 +218,9 @@ const StaffProfileScreen = () => {
                     { label: 'Present', value: summary.present, color: colors.success },
                     { label: 'Late', value: summary.late, color: colors.warning },
                     { label: 'Absent', value: summary.absent, color: colors.error },
+                    { label: 'Partial', value: summary.partial, color: colors.warning },
                     { label: 'Off', value: summary.off, color: colors.textDim },
+                    { label: 'Hours', value: String(Math.round((summary.workedMinutes / 60) * 10) / 10), color: colors.text },
                   ].map((item) => (
                     <View key={item.label} style={{ flex: 1, alignItems: 'center' }}>
                       <Text weight="bold" style={{ color: item.color }} text={String(item.value)} />
@@ -215,15 +244,32 @@ const StaffProfileScreen = () => {
                     const day = byDate.get(date)
                     const fill = day ? dayColor(day) : 'transparent'
                     return (
-                      <View key={date} style={$cell}>
+                      <Pressable key={date} style={$cell} disabled={!day} onPress={() => setSelected((s) => (s === date ? null : date))}>
                         <View style={[themed($dot), { backgroundColor: fill }]}>
                           <Text size="xxs" weight="semiBold" style={{ color: fill === 'transparent' ? colors.textDim : colors.white }} text={String(i + 1)} />
                         </View>
-                      </View>
+                        {/* One small dot per shift, so a two-shift day shows both. */}
+                        <View style={{ flexDirection: 'row', gap: 2, height: 5, marginTop: 2 }}>
+                          {(day?.shifts ?? []).map((shift) => (
+                            <View key={shift.start} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: shiftColor(shift.status) }} />
+                          ))}
+                        </View>
+                      </Pressable>
                     )
                   })}
                 </View>
               )}
+              {picked && picked.shifts.length > 0 ? (
+                <View style={{ marginTop: spacing.sm }}>
+                  <Text size="xs" weight="semiBold" text={new Date(`${picked.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} />
+                  {picked.shifts.map((shift) => (
+                    <View key={shift.start} style={themed($punch)}>
+                      <Text size="xs" text={formatShift(shift)} />
+                      <Text size="xs" weight="semiBold" style={{ color: shiftColor(shift.status) }} text={shiftStatusLabel(shift)} />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </View>
           </>
         ) : (

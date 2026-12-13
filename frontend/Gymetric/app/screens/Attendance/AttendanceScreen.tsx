@@ -14,7 +14,8 @@ import { ThemedStyle } from '@/theme/types'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
 import { usePermissions } from '@/utils/permissions'
-import { formatTimeOfDay, isoDay } from '@/utils/time'
+import { formatClock, formatTimeOfDay, isoDay } from '@/utils/time'
+import { shiftStatusLabel, StaffShiftCheckIn } from '@/utils/staffShift'
 
 type Tab = 'clients' | 'staff'
 
@@ -25,6 +26,7 @@ type StaffDay = {
   late: boolean
   firstIn: string | null
   lastPunch: string | null
+  shifts: StaffShiftCheckIn[]
 }
 type Board = { counts: { in: number; out: number; absent: number; off: number; late: number }; staff: StaffDay[] }
 
@@ -193,11 +195,20 @@ const AttendanceScreen = () => {
                 <ProfileInitialLogo name={item.staff.name} imageUrl={item.staff.photo ?? undefined} size={40} sideMargin={false} />
                 <View style={{ flex: 1 }}>
                   <Text weight="semiBold" numberOfLines={1} text={item.staff.name} />
+                  {item.shifts.length > 0 ? (
+                    <Text
+                      size="xxs"
+                      style={{ color: colors.textDim }}
+                      numberOfLines={2}
+                      text={item.shifts.map((shift) => `${formatClock(shift.start)} ${shiftStatusLabel(shift)}`).join(' · ')}
+                    />
+                  ) : (
                   <Text
                     size="xxs"
                     style={{ color: colors.textDim }}
                     text={item.firstIn ? `In ${formatTimeOfDay(item.firstIn)}${item.status === 'out' && item.lastPunch ? ` · out ${formatTimeOfDay(item.lastPunch)}` : ''}` : item.staff.roleName ?? ''}
                   />
+                  )}
                 </View>
                 {canPunch && isToday && item.status !== 'off' ? (
                   <Button

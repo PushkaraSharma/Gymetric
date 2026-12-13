@@ -8,7 +8,8 @@ import { addUtcDays, getISTMidnightToday, getNowIST, parseToISTMidnight } from "
 import { normalizePhone, parseShifts, parseWeekOffs } from "../utils/roles.js";
 import { legacyRoleFor } from "../utils/permissions.js";
 import { accessOf, can, forbid, invalidateAccess } from "../services/access.js";
-import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
+import { beforeJoined, classifyDay, emptyRow, istClockMinutes, istDayIso, tally, timesheetRow, eachIsoDay } from "../utils/staffShifts.js";
+import { deleteStaffFromDevice, restoreStaffOnDevice } from "../services/biometric.js";
 
 type Session = { userId: string; gymId: string; role?: string };
 
@@ -19,7 +20,6 @@ const deny = (reply: FastifyReply, status: number, message: string) =>
 
 const APP_LINK = process.env.APP_DOWNLOAD_URL || "https://gymkarta.indieroots.in";
 const MAX_SHIFTS = 3;
-// A first punch this many minutes after shift start counts as late.
 
 type StaffRow = typeof staff.$inferSelect;
 type RoleInfo = { id: string; key: string | null; name: string };
@@ -198,6 +198,11 @@ export const updateStaff = async (request: FastifyRequest, reply: FastifyReply) 
         }).where(eq(staff.id, existing.id));
     });
     invalidateAccess(existing.userId);
+    // Deactivated staff leave the reader so they can't punch; reactivating puts the saved fingerprint back.
+    if (existing.active !== active) {
+        await (active ? restoreStaffOnDevice(existing.id) : deleteStaffFromDevice(existing.id))
+            .catch((error) => console.error("Staff reader sync failed", existing.id, error));
+    }
 
     const [row] = await staffWithRoles(gymId, [existing.id]);
     return reply.send({ success: true, data: serializeStaff(row.staff, row.role) });
@@ -242,22 +247,28 @@ const pairSessions = (rows: (typeof staffAttendance.$inferSelect)[]) => {
     return sessions;
 };
 
-const minutesOf = (hhmm: string) => {
-    const [h, m] = hhmm.split(":").map(Number);
-    return h * 60 + m;
-};
-
-// Day status for one staff member: off (week off), absent, pending (shift not begun yet), in (odd punches), out,
-// plus a late flag.
+// Day status for one staff member. `status`/`late` keep the old shape for the app (off, absent, pending, in, out);
+// `attendanceStatus`, `shifts`, `lateMinutes` and `workedMinutes` are CoreWave's per-shift classification.
 const dayStatus = (row: StaffRow, day: dayjs.Dayjs, punches: (typeof staffAttendance.$inferSelect)[]) => {
     const valid = punches.filter((p) => !p.voidedAt);
-    const isOff = row.weekOffs.includes(day.day());
-    const first = valid[0] ? getNowIST(valid[0].punchedAt) : null;
-    const shiftStart = row.shifts[0]?.start;
-    const late = !!(first && shiftStart && first.hour() * 60 + first.minute() > minutesOf(shiftStart) + LATE_GRACE_MIN);
-    const missing = isOff ? "off" : absenceDue(shiftStart, row.createdAt, day.format("YYYY-MM-DD")) ? "absent" : "pending";
+    const dayIso = day.format("YYYY-MM-DD");
+    const facts = beforeJoined(dayIso, row.createdAt)
+        ? { status: "none" as const, workedMinutes: 0, lateMinutes: 0, shifts: [] }
+        : classifyDay(dayIso, valid.map((p) => p.punchedAt), row.shifts, row.weekOffs, istDayIso(new Date()), istClockMinutes(new Date()));
+    const late = facts.shifts.some((s) => s.status === "late");
+    const missing = facts.status === "week_off" ? "off" : facts.status === "absent" ? "absent" : "pending";
     const status = valid.length === 0 ? missing : valid.length % 2 === 1 ? "in" : "out";
-    return { status, late, firstIn: valid[0]?.punchedAt ?? null, lastPunch: valid[valid.length - 1]?.punchedAt ?? null, punches: valid.length };
+    return {
+        status,
+        late,
+        firstIn: valid[0]?.punchedAt ?? null,
+        lastPunch: valid[valid.length - 1]?.punchedAt ?? null,
+        punches: valid.length,
+        attendanceStatus: facts.status,
+        workedMinutes: facts.workedMinutes,
+        lateMinutes: facts.lateMinutes,
+        shifts: facts.shifts,
+    };
 };
 
 export const listAttendance = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -267,7 +278,34 @@ export const listAttendance = async (request: FastifyRequest, reply: FastifyRepl
     const existing = await findStaff(gymId, id);
     if (!existing) return deny(reply, 404, "Staff member not found");
 
-    const query = request.query as { date?: string; month?: string };
+    const query = request.query as { date?: string; month?: string; from?: string; to?: string };
+
+    // CoreWave's StaffAttendanceRange: ?from=YYYY-MM-DD&to=YYYY-MM-DD, `status` is the per-day attendance status.
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    if (query.from && query.to && iso.test(query.from) && iso.test(query.to)) {
+        const [lo, hi] = query.from <= query.to ? [query.from, query.to] : [query.to, query.from];
+        const dayList = eachIsoDay(lo, hi);
+        if (dayList.length > 366) return deny(reply, 400, "Pick a date range of up to one year");
+        const rows = await db.select().from(staffAttendance).where(and(
+            eq(staffAttendance.staffId, existing.id),
+            gte(staffAttendance.punchedAt, parseToISTMidnight(lo)),
+            lt(staffAttendance.punchedAt, addUtcDays(parseToISTMidnight(hi), 1)),
+            isNull(staffAttendance.voidedAt),
+        )).orderBy(asc(staffAttendance.punchedAt));
+        const today = istDayIso(new Date());
+        const nowMinutes = istClockMinutes(new Date());
+        const summary = emptyRow(existing.id, existing.name);
+        const days = dayList.map((dayIso) => {
+            const own = rows.filter((r) => istDayIso(r.punchedAt) === dayIso);
+            const facts = beforeJoined(dayIso, existing.createdAt)
+                ? { status: "none" as const, workedMinutes: 0, lateMinutes: 0, shifts: [] }
+                : classifyDay(dayIso, own.map((r) => r.punchedAt), existing.shifts, existing.weekOffs, today, nowMinutes);
+            tally(summary, facts);
+            return { date: dayIso, ...facts, punches: own.map(serializePunch) };
+        });
+        return reply.send({ success: true, data: { staffId: existing.id, from: lo, to: hi, days, summary } });
+    }
+
     if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
         const start = getNowIST(parseToISTMidnight(`${query.month}-01`)).startOf("month");
         const end = start.add(1, "month");
@@ -286,11 +324,17 @@ export const listAttendance = async (request: FastifyRequest, reply: FastifyRepl
             const punches = rows.filter((r) => !getNowIST(r.punchedAt).isBefore(d) && getNowIST(r.punchedAt).isBefore(next));
             days.push({ date: d.format("YYYY-MM-DD"), ...dayStatus(existing, d, punches) });
         }
+        // present/late/absent/off keep their old names; weekOff, partial and workedMinutes are CoreWave's timesheet numbers.
+        const sheet = emptyRow(existing.id, existing.name);
+        for (const d of days) tally(sheet, { status: d.attendanceStatus, workedMinutes: d.workedMinutes });
         const summary = {
-            present: days.filter((d) => d.punches > 0).length,
-            late: days.filter((d) => d.late).length,
-            absent: days.filter((d) => d.status === "absent").length,
-            off: days.filter((d) => d.status === "off").length,
+            present: sheet.present,
+            late: sheet.late,
+            absent: sheet.absent,
+            off: sheet.weekOff,
+            weekOff: sheet.weekOff,
+            partial: sheet.partial,
+            workedMinutes: sheet.workedMinutes,
         };
         return reply.send({ success: true, data: { days, summary } });
     }
@@ -302,7 +346,43 @@ export const listAttendance = async (request: FastifyRequest, reply: FastifyRepl
         lt(staffAttendance.punchedAt, to),
     )).orderBy(asc(staffAttendance.punchedAt));
 
-    return reply.send({ success: true, data: { punches: rows.map(serializePunch), sessions: pairSessions(rows) } });
+    // Per-shift classification of that day, alongside the raw punches.
+    const facts = dayStatus(existing, getNowIST(from), rows);
+    return reply.send({
+        success: true,
+        data: {
+            punches: rows.map(serializePunch),
+            sessions: pairSessions(rows),
+            status: facts.attendanceStatus,
+            workedMinutes: facts.workedMinutes,
+            lateMinutes: facts.lateMinutes,
+            shifts: facts.shifts,
+        },
+    });
+};
+
+// CoreWave's GET /api/staff/attendance/summary?from&to: the per-staff StaffTimesheet (salary-ready numbers).
+export const attendanceSummary = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!can(request, "staff.view") && !can(request, "attendance.manage")) return forbid(reply);
+    const { gymId } = sessionOf(request);
+    const query = request.query as { from?: string; to?: string };
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    const today = istDayIso(new Date());
+    const fromAsked = query.from && iso.test(query.from) ? query.from : `${today.slice(0, 7)}-01`;
+    const toAsked = query.to && iso.test(query.to) ? query.to : today;
+    const [from, to] = fromAsked <= toAsked ? [fromAsked, toAsked] : [toAsked, fromAsked];
+    if (eachIsoDay(from, to).length > 366) return deny(reply, 400, "Pick a date range of up to one year");
+    const people = (await staffWithRoles(gymId)).map((r) => r.staff).filter((p) => p.active);
+    if (people.length === 0) return reply.send({ success: true, data: { from, to, rows: [] } });
+    const punches = await db.select({ staffId: staffAttendance.staffId, punchedAt: staffAttendance.punchedAt }).from(staffAttendance).where(and(
+        eq(staffAttendance.branchId, gymId),
+        isNull(staffAttendance.voidedAt),
+        gte(staffAttendance.punchedAt, parseToISTMidnight(from)),
+        lt(staffAttendance.punchedAt, addUtcDays(parseToISTMidnight(to), 1)),
+        inArray(staffAttendance.staffId, people.map((p) => p.id)),
+    )).orderBy(asc(staffAttendance.punchedAt));
+    const rows = people.map((person) => timesheetRow(person, punches.filter((p) => p.staffId === person.id).map((p) => p.punchedAt), from, to));
+    return reply.send({ success: true, data: { from, to, rows } });
 };
 
 export const attendanceBoard = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -332,6 +412,11 @@ export const attendanceBoard = async (request: FastifyRequest, reply: FastifyRep
         absent: data.filter((d) => d.status === "absent").length,
         off: data.filter((d) => d.status === "off").length,
         late: data.filter((d) => d.late).length,
+        // CoreWave's day counts (present includes late).
+        present: data.filter((d) => d.attendanceStatus === "present" || d.attendanceStatus === "late").length,
+        partial: data.filter((d) => d.attendanceStatus === "partial").length,
+        weekOff: data.filter((d) => d.attendanceStatus === "week_off").length,
+        notYet: data.filter((d) => d.attendanceStatus === "none").length,
     };
     return reply.send({ success: true, data: { date: day.format("YYYY-MM-DD"), counts, staff: data } });
 };

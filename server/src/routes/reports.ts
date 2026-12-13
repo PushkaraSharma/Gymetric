@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { attendance, memberships, membershipPauses, members, payments, staff, staffAttendance, users } from "../db/schema.js";
 import { hasPlanFeature, requirePermission, upgradeRequired } from "../services/access.js";
-import { absenceDue, LATE_GRACE_MIN } from "../utils/staffDays.js";
+import { timesheetRow } from "../utils/staffShifts.js";
 import type { Feature } from "../utils/plans.js";
 import { splitsFor } from "../services/paymentReceipt.js";
 
@@ -12,10 +12,6 @@ type Report = { title: string; columns: Column[]; rows: Record<string, unknown>[
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const istDay = (date: Date) => new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
-const istMinutes = (date: Date) => {
-    const shifted = new Date(date.getTime() + IST_OFFSET_MS);
-    return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-};
 const MAX_DAYS = 366;
 
 const range = (query: { from?: string; to?: string }) => {
@@ -160,35 +156,20 @@ async function staffReport(gymId: string, from: Date, to: Date): Promise<Report>
             .where(and(eq(staffAttendance.branchId, gymId), gte(staffAttendance.punchedAt, from), lt(staffAttendance.punchedAt, to), isNull(staffAttendance.voidedAt)))
             .orderBy(asc(staffAttendance.punchedAt)),
     ]);
-    const today = istDay(new Date());
+    // Per-shift classification shared with the staff attendance screens (utils/staffShifts.ts).
+    const fromDay = istDay(from);
+    const toDay = istDay(new Date(to.getTime() - 1));
     const rows = people.map((person) => {
-        const own = punches.filter((p) => p.staffId === person.id);
-        const byDay = new Map<string, Date[]>();
-        for (const p of own) {
-            const day = istDay(p.punchedAt);
-            byDay.set(day, [...(byDay.get(day) ?? []), p.punchedAt]);
-        }
-        const shiftStart = person.shifts[0]?.start;
-        const startMinutes = shiftStart ? Number(shiftStart.slice(0, 2)) * 60 + Number(shiftStart.slice(3, 5)) : null;
-        let late = 0;
-        let minutes = 0;
-        for (const times of byDay.values()) {
-            if (startMinutes !== null && istMinutes(times[0]) > startMinutes + LATE_GRACE_MIN) late += 1;
-            for (let i = 0; i + 1 < times.length; i += 2) minutes += (times[i + 1].getTime() - times[i].getTime()) / 60_000;
-        }
-        let absent = 0;
-        for (let t = from.getTime(); t < to.getTime(); t += 86_400_000) {
-            const day = istDay(new Date(t));
-            if (day > today || byDay.has(day)) continue;
-            const weekday = new Date(`${day}T12:00:00.000+05:30`).getUTCDay();
-            if (!person.weekOffs.includes(weekday) && absenceDue(shiftStart, person.createdAt, day)) absent += 1;
-        }
+        const own = punches.filter((p) => p.staffId === person.id).map((p) => p.punchedAt);
+        const sheet = timesheetRow(person, own, fromDay, toDay);
         return {
             name: person.name,
-            present: byDay.size,
-            late,
-            absent,
-            hours: Math.round((minutes / 60) * 10) / 10,
+            present: sheet.present,
+            late: sheet.late,
+            absent: sheet.absent,
+            partial: sheet.partial,
+            weekOff: sheet.weekOff,
+            hours: Math.round((sheet.workedMinutes / 60) * 10) / 10,
             status: person.active ? "Active" : "Inactive",
         };
     });
@@ -199,6 +180,8 @@ async function staffReport(gymId: string, from: Date, to: Date): Promise<Report>
             { key: "present", label: "Present", type: "number" },
             { key: "late", label: "Late", type: "number" },
             { key: "absent", label: "Absent", type: "number" },
+            { key: "partial", label: "Partial", type: "number" },
+            { key: "weekOff", label: "Week-off", type: "number" },
             { key: "hours", label: "Hours", type: "number" },
         ],
         rows,
@@ -206,6 +189,7 @@ async function staffReport(gymId: string, from: Date, to: Date): Promise<Report>
             { label: "Staff", value: rows.length },
             { label: "Late days", value: sum(rows.map((r) => r.late)) },
             { label: "Absent days", value: sum(rows.map((r) => r.absent)) },
+            { label: "Partial days", value: sum(rows.map((r) => r.partial)) },
         ],
     };
 }

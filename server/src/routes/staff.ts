@@ -2,6 +2,7 @@ import { requireFeature } from "../services/access.js";
 import {
     addPunch,
     attendanceBoard,
+    attendanceSummary,
     createStaff,
     getStaff,
     inviteStaff,
@@ -20,6 +21,7 @@ export async function staffRoutes(fastify: any) {
     // Staff logins, roles and shifts are Pro; punches and attendance are Max.
     const max = { preHandler: requireFeature("biometric") };
     fastify.get("/attendance/today", max, attendanceBoard);
+    fastify.get("/attendance/summary", max, attendanceSummary);
     fastify.post("/punches/:punchId/void", max, voidPunch);
     fastify.get("/:id", getStaff);
     fastify.patch("/:id", updateStaff);

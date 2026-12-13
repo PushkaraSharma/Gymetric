@@ -1,5 +1,5 @@
 import { networkInterfaces } from "node:os";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { db } from "../db/client.js";
 import {
@@ -20,6 +20,8 @@ import type { Permission } from "../utils/permissions.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const retryAfterMs = 2 * 60 * 1000;
+// Commands per reader response. A long offline period leaves many pending commands; the reader polls often, so it catches up in batches.
+const commandBatchSize = 50;
 const repeatWindowMs = 4 * 60 * 60 * 1000;
 const onlineWindowMs = 90 * 1000;
 
@@ -200,7 +202,49 @@ async function ensurePin(deviceId: string, subject: Subject) {
     return pin;
 }
 
+// Sweep commands carry only the PIN, so one pending copy is enough. Block and
+// restore commands carry template data and are never deduplicated or expired.
+const sweepCommandTypes = ["ENABLE_USER"] as const;
+const staleSweepMs = 24 * 60 * 60 * 1000;
+
+async function pendingSweepCommand(deviceId: string, type: string, pin: number) {
+    if (!(sweepCommandTypes as readonly string[]).includes(type)) return null;
+    const [row] = await db.select({ cmdId: deviceCommands.cmdId }).from(deviceCommands).where(and(
+        eq(deviceCommands.deviceId, deviceId),
+        eq(deviceCommands.type, type),
+        eq(deviceCommands.pin, pin),
+        eq(deviceCommands.status, "pending"),
+    )).limit(1);
+    return row?.cmdId ?? null;
+}
+
+/**
+ * Drops sweep commands that stayed pending for a day, so a reader that was off
+ * does not get a backlog on reconnect. The next door sweep queues what is current.
+ */
+export async function expireStaleCommands() {
+    const rows = await db.update(deviceCommands).set({ status: "expired" }).where(and(
+        eq(deviceCommands.status, "pending"),
+        inArray(deviceCommands.type, [...sweepCommandTypes]),
+        lt(deviceCommands.createdAt, new Date(Date.now() - staleSweepMs)),
+    )).returning({ id: deviceCommands.id });
+    return rows.length;
+}
+
+const commandRetentionMs = 30 * 24 * 60 * 60 * 1000;
+
+/** Deletes finished reader commands older than 30 days so the table and its indexes stop growing. */
+export async function purgeOldCommands() {
+    const cutoff = new Date(Date.now() - commandRetentionMs);
+    const rows = await db.delete(deviceCommands)
+        .where(and(ne(deviceCommands.status, "pending"), lt(deviceCommands.createdAt, cutoff)))
+        .returning({ id: deviceCommands.id });
+    return rows.length;
+}
+
 async function enqueueLine(deviceId: string, type: string, pin: number, line: string) {
+    const existing = await pendingSweepCommand(deviceId, type, pin);
+    if (existing !== null) return existing;
     const [bumped] = await db.update(biometricDevices).set({ lastCommandId: sql`${biometricDevices.lastCommandId} + 1` })
         .where(eq(biometricDevices.id, deviceId)).returning({ cmdId: biometricDevices.lastCommandId });
     const cmdId = bumped?.cmdId ?? 1;
@@ -209,6 +253,8 @@ async function enqueueLine(deviceId: string, type: string, pin: number, line: st
 }
 
 async function enqueue(deviceId: string, type: "CREATE_USER" | "ENABLE_USER" | "ENROLL_FP" | "OPEN_DOOR" | "DELETE_USER" | "CANCEL_ENROLL", pin: number, name: string) {
+    const existing = await pendingSweepCommand(deviceId, type, pin);
+    if (existing !== null) return existing;
     const [bumped] = await db.update(biometricDevices).set({ lastCommandId: sql`${biometricDevices.lastCommandId} + 1` })
         .where(eq(biometricDevices.id, deviceId)).returning({ cmdId: biometricDevices.lastCommandId });
     const cmdId = bumped?.cmdId ?? 1;
@@ -327,6 +373,56 @@ export async function deleteMemberFromDevice(memberId: string) {
     await db.update(fingerprintTemplates).set({ onDevice: false }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
 }
 
+export async function deleteStaffFromDevice(staffId: string) {
+    const [person] = await db.select().from(staff).where(eq(staff.id, staffId)).limit(1);
+    if (!person) return;
+    const device = await activeDevice(person.branchId);
+    if (!device) return;
+    const [enrollment] = await db.select().from(deviceEnrollments)
+        .where(and(eq(deviceEnrollments.deviceId, device.id), eq(deviceEnrollments.staffId, staffId))).limit(1);
+    if (!enrollment) return;
+    await enqueue(device.id, "DELETE_USER", enrollment.pin, person.name);
+    await db.update(fingerprintTemplates).set({ onDevice: false }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+}
+
+/** Put an enrolled staff fingerprint back on the reader after inactive -> active. */
+export async function restoreStaffOnDevice(staffId: string) {
+    const [person] = await db.select().from(staff).where(eq(staff.id, staffId)).limit(1);
+    if (!person || !person.active) return;
+    if (!(await readerOn(person.branchId))) return;
+    const device = await activeDevice(person.branchId);
+    if (!device) return;
+    const [enrollment] = await db.select().from(deviceEnrollments)
+        .where(and(eq(deviceEnrollments.deviceId, device.id), eq(deviceEnrollments.staffId, staffId))).limit(1);
+    if (!enrollment || enrollment.fingerprintStatus !== "enrolled") return;
+    const fingers = await db.select().from(fingerprintTemplates).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+    await enqueue(device.id, "CREATE_USER", enrollment.pin, person.name);
+    await enqueue(device.id, "ENABLE_USER", enrollment.pin, person.name);
+    for (const finger of fingers) {
+        await enqueueLine(device.id, "RESTORE_FINGER", enrollment.pin, `DATA UPDATE FINGERTMP PIN=${enrollment.pin}\tFID=${finger.fid}\tSize=${finger.size}\tValid=1\tTMP=${finger.template}`);
+    }
+    if (fingers.length > 0) {
+        await db.update(fingerprintTemplates).set({ onDevice: true }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+    }
+}
+
+// Full re-sync of every enrolled member's door state on every paired reader (the daily job).
+export async function syncAllDoors() {
+    const rows = await db.select({ memberId: deviceEnrollments.memberId })
+        .from(deviceEnrollments)
+        .innerJoin(biometricDevices, eq(biometricDevices.id, deviceEnrollments.deviceId))
+        .innerJoin(branches, eq(branches.id, biometricDevices.branchId))
+        .where(and(eq(biometricDevices.isActive, true), eq(branches.attendanceEnabled, true), isNotNull(deviceEnrollments.memberId)));
+    const ids = [...new Set(rows.map((row) => row.memberId as string))];
+    for (const memberId of ids) {
+        try {
+            await syncMemberDoor(memberId);
+        } catch (error) {
+            console.error("Door sync failed for member", memberId, error);
+        }
+    }
+}
+
 async function touch(deviceId: string) {
     await db.update(biometricDevices).set({ lastHeartbeatAt: new Date() }).where(eq(biometricDevices.id, deviceId));
 }
@@ -350,13 +446,19 @@ export async function pullCommands(serial: string | undefined) {
     await touch(device.id);
     if (!(await readerOn(device.branchId))) return "OK";
     const due = new Date(Date.now() - retryAfterMs);
-    const waiting = await db.select().from(deviceCommands).where(and(
+    const ready = and(
         eq(deviceCommands.deviceId, device.id),
         sql`(${deviceCommands.status} = 'pending' or (${deviceCommands.status} = 'sent' and ${deviceCommands.sentAt} < ${due}))`,
-    )).orderBy(asc(deviceCommands.cmdId));
-    if (waiting.length === 0) return "OK";
-    const cancel = waiting.filter((row) => row.type === "CANCEL_ENROLL");
-    const outbound = cancel.length > 0 ? cancel : waiting;
+    );
+    // A cancel goes out first so a registration window closes promptly. Everything else
+    // goes in batches; the reader polls again and receives the next batch.
+    const cancel = await db.select().from(deviceCommands)
+        .where(and(ready, eq(deviceCommands.type, "CANCEL_ENROLL")))
+        .orderBy(asc(deviceCommands.cmdId)).limit(commandBatchSize);
+    const outbound = cancel.length > 0
+        ? cancel
+        : await db.select().from(deviceCommands).where(ready).orderBy(asc(deviceCommands.cmdId)).limit(commandBatchSize);
+    if (outbound.length === 0) return "OK";
     await db.update(deviceCommands).set({ status: "sent", sentAt: new Date() }).where(inArray(deviceCommands.id, outbound.map((row) => row.id)));
     return outbound.map((row) => row.payload).join("\n");
 }
