@@ -409,6 +409,8 @@ export class Api {
   openDoor = async () => this.apiRequest('post', '/api/biometric/device/open', {});
   doorCommand = async (commandId: number) => this.apiRequest('get', `/api/biometric/device/commands/${commandId}`);
   checkins = async (date: string) => this.apiRequest('get', '/api/biometric/checkins', undefined, { date });
+  attendanceDay = async () => this.apiRequest('get', '/api/attendance');
+  doorAlert = async () => this.apiRequest('get', '/api/attendance/door-alert');
   memberFingerprint = async (id: string) => this.apiRequest('get', `/api/biometric/members/${id}`);
   startMemberFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/members/${id}/fingerprint`, {});
   confirmMemberFingerprint = async (id: string) => this.apiRequest('post', `/api/biometric/members/${id}/fingerprint/confirm`, {});

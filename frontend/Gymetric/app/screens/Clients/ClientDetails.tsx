@@ -31,6 +31,7 @@ import EditPaymentModal from './EditPaymentModal'
 import { PaymentDetailSheet } from '@/components/payments/PaymentDetailSheet'
 import { tonalColors } from '@/components/Button'
 import { FingerprintCard } from '@/components/biometric/FingerprintCard'
+import { VisitCalendar } from '@/components/biometric/VisitCalendar'
 import { formatPhone } from '@/utils/Helper'
 import { membershipStatusTheme } from '@/utils/membershipStatusTheme'
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
@@ -543,6 +544,12 @@ const ClientDetails = ({ route }: any) => {
                 {has('biometric') && client?._id ? (
                     <View style={{ paddingHorizontal: spacing.md, marginTop: spacing.md }}>
                         <FingerprintCard kind="member" id={client._id} canEdit={can('clients.edit')} refreshKey={client?.updatedAt} />
+                    </View>
+                ) : null}
+
+                {has('biometric') && can('clients.view') && client?._id ? (
+                    <View style={{ paddingHorizontal: spacing.md, marginTop: spacing.md }}>
+                        <VisitCalendar id={client._id} />
                     </View>
                 ) : null}
 

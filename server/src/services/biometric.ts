@@ -725,13 +725,14 @@ export const memberVisits = async (request: FastifyRequest, reply: FastifyReply)
             .orderBy(desc(attendance.punchedAt)).limit(1),
     ]);
 
-    const days = new Map<string, { date: string; firstIn: Date; punches: number }>();
+    const days = new Map<string, { date: string; firstIn: Date; punches: number; punchTimes: Date[] }>();
     for (const row of rows) {
         if (row.status !== "granted") continue;
         const day = istDayIso(row.punchedAt);
         const entry = days.get(day);
-        if (entry) entry.punches += 1;
-        else days.set(day, { date: day, firstIn: row.punchedAt, punches: 1 });
+        // punchTimes lets the app list every entry of a tapped day (CoreWave's days[date].punches).
+        if (entry) { entry.punches += 1; entry.punchTimes.push(row.punchedAt); }
+        else days.set(day, { date: day, firstIn: row.punchedAt, punches: 1, punchTimes: [row.punchedAt] });
     }
     return reply.send({
         success: true,

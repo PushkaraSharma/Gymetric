@@ -2,17 +2,22 @@ import React, { useCallback, useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View, ViewStyle } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import Toast from 'react-native-toast-message'
-import { ChevronLeft, ChevronRight } from 'lucide-react-native'
+import { Bell, ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
 import { Header } from '@/components/Header'
 import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
 import { Segmented } from '@/components/common/Segmented'
+import { AppSheet } from '@/components/common/AppSheet'
+import { AttendanceInsights, AttendanceInsightsData, AwayClient } from '@/components/biometric/AttendanceInsights'
 import ProfileInitialLogo from '@/components/ProfileInitialLogo'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
+import { useAppSelector } from '@/redux/Hooks'
+import { selectAllClients } from '@/redux/state/GymStates'
+import { loadString, saveString } from '@/utils/LocalStorage'
 import { usePermissions } from '@/utils/permissions'
 import { formatClock, formatTimeOfDay, isoDay } from '@/utils/time'
 import { shiftStatusLabel, StaffShiftCheckIn } from '@/utils/staffShift'
@@ -28,6 +33,10 @@ type StaffDay = {
   lastPunch: string | null
   shifts: StaffShiftCheckIn[]
 }
+type Insights = AttendanceInsightsData & { punches: { id: string; memberName: string | null; status: string; denyReason: string | null; punchedAt: string }[] }
+type DoorAlert = { punchedAt: string }
+const DOOR_SEEN_KEY = 'door-alert-seen'
+const DAY_MS = 86_400_000
 type Board = { counts: { in: number; out: number; absent: number; off: number; late: number }; staff: StaffDay[] }
 
 const dayLabel = (date: Date) => {
@@ -48,6 +57,11 @@ const AttendanceScreen = () => {
   const [date, setDate] = useState(() => new Date())
   const [checkins, setCheckins] = useState<Checkin[] | null>(null)
   const [board, setBoard] = useState<Board | null>(null)
+  const [insights, setInsights] = useState<Insights | null>(null)
+  const [door, setDoor] = useState<DoorAlert | null>(null)
+  const [seenAt, setSeenAt] = useState(() => loadString(DOOR_SEEN_KEY))
+  const [alertOpen, setAlertOpen] = useState(false)
+  const allClients = useAppSelector(selectAllClients)
   const [refreshing, setRefreshing] = useState(false)
   const [punching, setPunching] = useState<string | null>(null)
   const isToday = date.toDateString() === new Date().toDateString()
@@ -57,6 +71,10 @@ const AttendanceScreen = () => {
     if (tab === 'clients') {
       const response = await api.checkins(day)
       setCheckins(response.kind === 'ok' ? response.data ?? [] : [])
+      // Insights are for today only; a failed call just hides the header.
+      const [today, alert] = await Promise.all([api.attendanceDay(), api.doorAlert(), api.allClients()])
+      setInsights(today.kind === 'ok' ? today.data : null)
+      setDoor(alert.kind === 'ok' ? alert.data : null)
     } else {
       const response = await api.staffBoard(day)
       if (response.kind === 'ok') setBoard(response.data)
@@ -98,6 +116,31 @@ const AttendanceScreen = () => {
     }
   }, [checkins])
 
+  // Away 10+ days, as CoreWave counts it: a plan active today that began 10+ days ago, no entry in the last 10 days.
+  const away = useMemo<AwayClient[]>(() => {
+    const today = new Date()
+    const from = isoDay(new Date(today.getTime() - 10 * DAY_MS))
+    const windowStart = isoDay(new Date(today.getTime() - 9 * DAY_MS))
+    return (allClients ?? [])
+      .filter((c) => {
+        const plan = c.activeMembership
+        return plan?.status === 'active' && isoDay(new Date(plan.startDate)) <= from && isoDay(new Date(plan.endDate)) >= isoDay(today)
+          && (!c.lastCheckinAt || isoDay(new Date(c.lastCheckinAt)) < windowStart)
+      })
+      .map((c) => ({ _id: c._id, name: c.name, days: c.lastCheckinAt ? Math.round((today.getTime() - new Date(c.lastCheckinAt).getTime()) / DAY_MS) : null }))
+      .sort((a, b) => (b.days ?? Infinity) - (a.days ?? Infinity))
+  }, [allClients])
+
+  const refused = (insights?.punches ?? []).filter((p) => p.status === 'denied')
+  const unseenAlert = Boolean(door && door.punchedAt !== seenAt)
+  const openAlert = () => {
+    if (door) {
+      saveString(DOOR_SEEN_KEY, door.punchedAt)
+      setSeenAt(door.punchedAt)
+    }
+    setAlertOpen(true)
+  }
+
   const statusStyle = (row: StaffDay) => {
     if (row.status === 'in') return { label: row.late ? 'In · late' : 'In', fg: row.late ? colors.warning : colors.success, bg: row.late ? colors.warningBackground : colors.successBackground }
     if (row.status === 'out') return { label: 'Left', fg: colors.textDim, bg: colors.border }
@@ -124,7 +167,14 @@ const AttendanceScreen = () => {
 
   return (
     <Screen preset="fixed" safeAreaEdges={['bottom']} contentContainerStyle={{ flex: 1 }}>
-      <Header title="Attendance" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop />
+      <Header title="Attendance" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop
+        rightAction={tab === 'clients' && insights ? (
+          <Pressable onPress={openAlert} hitSlop={12}>
+            <Bell size={22} color={colors.text} />
+            {unseenAlert ? <View style={{ position: 'absolute', top: -2, right: -2, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.error }} /> : null}
+          </Pressable>
+        ) : undefined}
+      />
       <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.sm }}>
         {canClients && canStaff ? (
           <Segmented<Tab>
@@ -142,7 +192,8 @@ const AttendanceScreen = () => {
             <ChevronRight size={20} color={colors.text} />
           </Pressable>
         </View>
-        {!loading ? (
+        {/* Today's insights carry the same numbers, so the plain summary is only for other days. */}
+        {!loading && !(tab === 'clients' && isToday && insights) ? (
           <View style={themed($summary)}>
             {summary.map((item) => (
               <View key={item.label} style={{ flex: 1, alignItems: 'center' }}>
@@ -162,6 +213,9 @@ const AttendanceScreen = () => {
           keyExtractor={(item) => item._id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+          ListHeaderComponent={isToday && insights ? (
+            <AttendanceInsights data={insights} away={away} onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })} />
+          ) : null}
           ListEmptyComponent={<Text size="xs" style={{ color: colors.textDim, textAlign: 'center', marginTop: spacing.lg }} text="No check-ins on this day." />}
           renderItem={({ item }) => {
             const granted = item.status === 'granted'
@@ -229,6 +283,20 @@ const AttendanceScreen = () => {
           }}
         />
       )}
+      <AppSheet visible={alertOpen} onClose={() => setAlertOpen(false)} scrollable>
+        <Text weight="bold" size="md" text="Refused at the door today" />
+        {refused.length === 0 ? (
+          <Text size="xs" style={{ color: colors.textDim, marginTop: spacing.sm }} text="No refused entries today." />
+        ) : refused.map((row) => (
+          <View key={row.id} style={themed($row)}>
+            <View style={{ flex: 1 }}>
+              <Text weight="semiBold" numberOfLines={1} text={row.memberName || 'Unknown finger'} />
+              <Text size="xxs" style={{ color: colors.error }} text={row.denyReason || 'Refused'} />
+            </View>
+            <Text size="xs" style={{ color: colors.textDim }} text={formatTimeOfDay(row.punchedAt)} />
+          </View>
+        ))}
+      </AppSheet>
     </Screen>
   )
 }
