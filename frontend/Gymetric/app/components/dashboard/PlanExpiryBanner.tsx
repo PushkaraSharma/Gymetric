@@ -4,13 +4,26 @@ import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { ChevronRight, Crown } from 'lucide-react-native'
 import { Text } from '@/components/Text'
 import { useAppTheme } from '@/theme/context'
-import { useSubscription, useViewer } from '@/utils/permissions'
+import { useSubscription, useViewer, type Feature } from '@/utils/permissions'
+import { PLAN_LABEL } from '@/utils/premium'
 import { navigate } from '@/navigators/navigationUtilities'
 
 const REMIND_WINDOW_DAYS = 5
-const PLAN_LABEL = { pro: 'Pro', max: 'Max' } as const
 const SCROLL_PX_PER_SEC = 40
 const LOOP_GAP = 48
+
+const KEEP: Record<Feature, string> = {
+  whatsapp: 'WhatsApp reminders',
+  staff: 'staff logins',
+  reports: 'reports',
+  biometric: 'fingerprint door',
+}
+
+const andList = (parts: string[]) => {
+  if (parts.length === 0) return ''
+  if (parts.length === 1) return parts[0]
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+}
 
 export function PlanExpiryBanner() {
   const isOwner = useViewer().roleKey === 'owner'
@@ -28,14 +41,17 @@ export function PlanExpiryBanner() {
   const urgent = daysLeft <= 2
   const bg = urgent ? colors.errorBackground : colors.warningBackground
   const accent = urgent ? colors.error : colors.warning
-  const planName = `GymKarta ${PLAN_LABEL[subscription.plan]}`
+  const planName = PLAN_LABEL[subscription.plan]
   const when =
     daysLeft === 0
       ? 'expires today'
       : daysLeft === 1
         ? 'expires tomorrow'
         : `expires in ${daysLeft} days (${format(expiry, 'd MMM')})`
-  const message = `${planName} ${when}. Renew now to keep WhatsApp reminders, staff logins and reports running.`
+  const keep = andList(subscription.features.map((feature) => KEEP[feature]).filter(Boolean))
+  const message = keep
+    ? `${planName} ${when}. Renew now to keep ${keep} running.`
+    : `${planName} ${when}. Renew now to stay on this plan.`
 
   return (
     <TouchableOpacity
@@ -55,8 +71,10 @@ export function PlanExpiryBanner() {
 
 function Marquee({ text, color }: { text: string; color: string }) {
   const [textWidth, setTextWidth] = useState(0)
+  const [trackWidth, setTrackWidth] = useState(0)
   const [reduceMotion, setReduceMotion] = useState(false)
   const offset = useRef(new Animated.Value(0)).current
+  const needsScroll = textWidth > trackWidth && trackWidth > 0
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion)
@@ -65,7 +83,7 @@ function Marquee({ text, color }: { text: string; color: string }) {
   }, [])
 
   useEffect(() => {
-    if (!textWidth || reduceMotion) return
+    if (!needsScroll || reduceMotion) return
     const distance = textWidth + LOOP_GAP
     offset.setValue(0)
     const loop = Animated.loop(
@@ -78,26 +96,45 @@ function Marquee({ text, color }: { text: string; color: string }) {
     )
     loop.start()
     return () => loop.stop()
-  }, [textWidth, reduceMotion, offset])
+  }, [needsScroll, textWidth, reduceMotion, offset])
 
   if (reduceMotion) {
-    return <Text size="xs" weight="semiBold" numberOfLines={1} style={{ flex: 1, color }} text={text} />
+    return <Text size="xs" weight="semiBold" numberOfLines={2} style={{ flex: 1, color }} text={text} />
   }
 
+  const copy = (
+    <Text
+      size="xs"
+      weight="semiBold"
+      numberOfLines={1}
+      ellipsizeMode="clip"
+      style={{ color, flexShrink: 0, width: textWidth || undefined }}
+      text={text}
+    />
+  )
+
   return (
-    <View style={$track}>
-      <Animated.View style={[$row, { transform: [{ translateX: offset }] }]}>
+    <View style={$track} onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}>
+      {/* Wide so the sentence is measured in full, not clipped to the bar. */}
+      <View pointerEvents="none" style={{ position: 'absolute', opacity: 0, width: 4000 }}>
         <Text
           size="xs"
           weight="semiBold"
           numberOfLines={1}
-          style={{ color }}
-          text={text}
+          ellipsizeMode="clip"
           onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}
+          text={text}
         />
-        <View style={{ width: LOOP_GAP }} />
+      </View>
+      {needsScroll ? (
+        <Animated.View style={[$row, { transform: [{ translateX: offset }] }]}>
+          {copy}
+          <View style={{ width: LOOP_GAP }} />
+          {copy}
+        </Animated.View>
+      ) : (
         <Text size="xs" weight="semiBold" numberOfLines={1} style={{ color }} text={text} />
-      </Animated.View>
+      )}
     </View>
   )
 }
