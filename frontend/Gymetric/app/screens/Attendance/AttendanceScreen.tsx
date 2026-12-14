@@ -1,6 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View, ViewStyle } from 'react-native'
-import { useFocusEffect } from '@react-navigation/native'
+import { useFocusEffect, useRoute } from '@react-navigation/native'
 import Toast from 'react-native-toast-message'
 import { Bell, ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
@@ -10,6 +10,7 @@ import { Button } from '@/components/Button'
 import { Segmented } from '@/components/common/Segmented'
 import { AppSheet } from '@/components/common/AppSheet'
 import { AttendanceInsights, AttendanceInsightsData, AwayClient } from '@/components/biometric/AttendanceInsights'
+import { GateEntryRow, type GateEntry } from '@/components/biometric/GateEntryRow'
 import ProfileInitialLogo from '@/components/ProfileInitialLogo'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
@@ -19,12 +20,12 @@ import { useAppSelector } from '@/redux/Hooks'
 import { selectAllClients } from '@/redux/state/GymStates'
 import { loadString, saveString } from '@/utils/LocalStorage'
 import { usePermissions } from '@/utils/permissions'
-import { formatClock, formatTimeOfDay, isoDay } from '@/utils/time'
+import { formatTimeOfDay, isoDay } from '@/utils/time'
 import { shiftStatusLabel, StaffShiftCheckIn } from '@/utils/staffShift'
 
 type Tab = 'clients' | 'staff'
 
-type Checkin = { _id: string; memberId: string | null; name: string | null; punchedAt: string; status: 'granted' | 'denied'; denyReason: string | null }
+type Checkin = GateEntry
 type StaffDay = {
   staff: { _id: string; name: string; roleName?: string; photo?: string | null }
   status: 'in' | 'out' | 'absent' | 'off' | 'pending'
@@ -49,6 +50,10 @@ const dayLabel = (date: Date) => {
 
 const AttendanceScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
+  const route = useRoute<{ key: string; name: string; params?: { focus?: 'checkedIn' } }>()
+  const listRef = useRef<FlatList<Checkin>>(null)
+  const checkedInY = useRef(0)
+  const pendingFocus = useRef(route.params?.focus === 'checkedIn')
   const can = usePermissions()
   const canClients = can('clients.view')
   const canStaff = can('staff.view') || can('attendance.manage')
@@ -69,8 +74,8 @@ const AttendanceScreen = () => {
   const load = useCallback(async () => {
     const day = isoDay(date)
     if (tab === 'clients') {
-      const response = await api.checkins(day)
-      setCheckins(response.kind === 'ok' ? response.data ?? [] : [])
+      const response = await api.checkins({ from: day, to: day, page: 1, limit: 100 })
+      setCheckins(response.kind === 'ok' ? (response.data as { items?: Checkin[] })?.items ?? [] : [])
       // Insights are for today only; a failed call just hides the header.
       const [today, alert] = await Promise.all([api.attendanceDay(), api.doorAlert(), api.allClients()])
       setInsights(today.kind === 'ok' ? today.data : null)
@@ -106,6 +111,28 @@ const AttendanceScreen = () => {
       load()
     }
   }
+
+  const uniqueToday = useMemo(() => {
+    const first = new Map<string, Checkin>()
+    for (const row of checkins ?? []) {
+      if (row.status !== 'granted' || !row.memberId) continue
+      const existing = first.get(row.memberId)
+      if (!existing || new Date(row.punchedAt) < new Date(existing.punchedAt)) first.set(row.memberId, row)
+    }
+    return [...first.values()].sort((a, b) => new Date(a.punchedAt).getTime() - new Date(b.punchedAt).getTime())
+  }, [checkins])
+
+  // Today's unique list already is the day's punches when nobody came twice or was refused.
+  const punchLog = useMemo(() => {
+    const rows = checkins ?? []
+    if (!isToday) return rows
+    if (rows.length === uniqueToday.length && rows.every((row) => row.status === 'granted')) return []
+    return rows
+  }, [checkins, isToday, uniqueToday])
+
+  useFocusEffect(useCallback(() => {
+    if (route.params?.focus === 'checkedIn') pendingFocus.current = true
+  }, [route.params?.focus]))
 
   const clientSummary = useMemo(() => {
     const list = checkins ?? []
@@ -209,29 +236,67 @@ const AttendanceScreen = () => {
         <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
       ) : tab === 'clients' ? (
         <FlatList
-          data={checkins ?? []}
+          ref={listRef}
+          data={punchLog}
           keyExtractor={(item) => item._id}
           contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-          ListHeaderComponent={isToday && insights ? (
-            <AttendanceInsights data={insights} away={away} onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })} />
-          ) : null}
-          ListEmptyComponent={<Text size="xs" style={{ color: colors.textDim, textAlign: 'center', marginTop: spacing.lg }} text="No check-ins on this day." />}
-          renderItem={({ item }) => {
-            const granted = item.status === 'granted'
-            return (
-              <Pressable
-                style={themed($row)}
-                disabled={!item.memberId}
-                onPress={() => item.memberId && navigate('Client Profile', { data: { _id: item.memberId } })}
-              >
-                <ProfileInitialLogo name={item.name || '?'} size={40} sideMargin={false} />
-                <View style={{ flex: 1 }}>
-                  <Text weight="semiBold" numberOfLines={1} text={item.name || 'Unknown finger'} />
-                  <Text size="xxs" style={{ color: granted ? colors.textDim : colors.error }} numberOfLines={1} text={granted ? 'Door opened' : item.denyReason || 'Refused'} />
+          ListHeaderComponent={(
+            <View>
+              {isToday && insights ? (
+                <AttendanceInsights data={insights} away={away} onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })} />
+              ) : null}
+              {isToday ? (
+                <View
+                  onLayout={(e) => {
+                    checkedInY.current = e.nativeEvent.layout.y
+                    if (!pendingFocus.current) return
+                    pendingFocus.current = false
+                    listRef.current?.scrollToOffset({ offset: Math.max(0, e.nativeEvent.layout.y - 8), animated: true })
+                  }}
+                  style={[themed($listCard), { marginTop: insights ? spacing.sm : 0, marginBottom: spacing.sm }]}
+                >
+                  <Text
+                    weight="semiBold"
+                    size="xs"
+                    style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xs }}
+                    text={`Checked in today (${uniqueToday.length})`}
+                  />
+                  {uniqueToday.length === 0 ? (
+                    <Text size="xs" style={{ color: colors.textDim, paddingHorizontal: spacing.md, paddingBottom: spacing.sm }} text="No one has checked in yet." />
+                  ) : uniqueToday.map((entry, index) => (
+                    <GateEntryRow
+                      key={entry.memberId ?? entry._id}
+                      entry={entry}
+                      onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })}
+                      grouped
+                      showDivider={index > 0}
+                    />
+                  ))}
                 </View>
-                <Text size="xs" style={{ color: colors.textDim }} text={formatTimeOfDay(item.punchedAt)} />
-              </Pressable>
+              ) : null}
+              {isToday && punchLog.length > 0 ? (
+                <Text weight="semiBold" size="xs" style={{ marginBottom: spacing.xs }} text="All entries" />
+              ) : null}
+            </View>
+          )}
+          ListEmptyComponent={!isToday ? <Text size="xs" style={{ color: colors.textDim, textAlign: 'center', marginTop: spacing.lg }} text="No check-ins on this day." /> : null}
+          renderItem={({ item, index }) => {
+            const first = index === 0
+            const last = index === punchLog.length - 1
+            return (
+              <View style={{
+                backgroundColor: colors.surface, borderColor: colors.border, borderLeftWidth: 1, borderRightWidth: 1, overflow: 'hidden',
+                ...(first && { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 }),
+                ...(last && { borderBottomWidth: 1, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 }),
+              }}>
+                <GateEntryRow
+                  entry={item}
+                  onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })}
+                  grouped
+                  showDivider={!first}
+                />
+              </View>
             )
           }}
         />
@@ -254,7 +319,7 @@ const AttendanceScreen = () => {
                       size="xxs"
                       style={{ color: colors.textDim }}
                       numberOfLines={2}
-                      text={item.shifts.map((shift) => `${formatClock(shift.start)} ${shiftStatusLabel(shift)}`).join(' · ')}
+                      text={item.shifts.map((shift) => shiftStatusLabel(shift)).join(' · ')}
                     />
                   ) : (
                   <Text
@@ -323,6 +388,14 @@ const $summary: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   backgroundColor: colors.surface,
   borderWidth: 1,
   borderColor: colors.border,
+})
+
+const $listCard: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.surface,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: colors.border,
+  overflow: 'hidden',
 })
 
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

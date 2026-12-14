@@ -683,10 +683,14 @@ export const commandStatus = async (request: FastifyRequest, reply: FastifyReply
 export const listCheckins = async (request: FastifyRequest, reply: FastifyReply) => {
     const { gymId } = sessionOf(request);
     if (!can(request, "clients.view")) return deny(reply, 403, NO_ACCESS);
-    const date = (request.query as { date?: string }).date;
-    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : istDayIso(new Date());
-    const from = new Date(`${day}T00:00:00.000+05:30`);
-    const to = new Date(`${day}T23:59:59.999+05:30`);
+    const query = (request.query as { date?: string; from?: string; to?: string; page?: string; limit?: string }) ?? {};
+    const day = query.date && /^\d{4}-\d{2}-\d{2}$/.test(query.date) ? query.date : null;
+    const fromDay = query.from && /^\d{4}-\d{2}-\d{2}$/.test(query.from) ? query.from : day ?? istDayIso(new Date());
+    const toDay = query.to && /^\d{4}-\d{2}-\d{2}$/.test(query.to) ? query.to : day ?? fromDay;
+    const from = new Date(`${fromDay}T00:00:00.000+05:30`);
+    const to = new Date(`${toDay}T23:59:59.999+05:30`);
+    const page = Math.max(1, parseInt(query.page || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit || "20", 10) || 20));
     const rows = await db.select({
         id: attendance.id,
         punchedAt: attendance.punchedAt,
@@ -694,21 +698,30 @@ export const listCheckins = async (request: FastifyRequest, reply: FastifyReply)
         denyReason: attendance.denyReason,
         memberId: attendance.memberId,
         name: members.name,
+        profilePicture: members.profilePicture,
     }).from(attendance)
         .leftJoin(members, eq(members.id, attendance.memberId))
         .where(and(eq(attendance.branchId, gymId), gte(attendance.punchedAt, from), lte(attendance.punchedAt, to)))
         .orderBy(desc(attendance.punchedAt))
-        .limit(100);
+        .offset((page - 1) * limit)
+        .limit(limit + 1);
+    const hasMore = rows.length > limit;
+    const shown = hasMore ? rows.slice(0, limit) : rows;
     return reply.send({
         success: true,
-        data: rows.map((row) => ({
-            _id: row.id,
-            memberId: row.memberId,
-            name: row.name,
-            punchedAt: row.punchedAt,
-            status: row.status,
-            denyReason: row.denyReason,
-        })),
+        data: {
+            items: shown.map((row) => ({
+                _id: row.id,
+                memberId: row.memberId,
+                name: row.name,
+                profilePicture: row.profilePicture,
+                punchedAt: row.punchedAt,
+                status: row.status,
+                denyReason: row.denyReason,
+            })),
+            page,
+            hasMore,
+        },
     });
 };
 

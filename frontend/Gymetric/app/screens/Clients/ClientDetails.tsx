@@ -174,7 +174,7 @@ const ClientDetails = ({ route }: any) => {
         setShowPause(false)
         if (!memb) return
         const res = await api.resumeMembership({ membershipId: memb._id })
-        if (res.kind === 'ok') { Toast.show({ type: 'success', text1: 'Membership resumed' }); clientInfo() }
+        if (res.kind === 'ok') { Toast.show({ type: 'success', text1: 'Membership unfrozen' }); clientInfo() }
     }
 
     const displayMembership = client?.activeMembership || client?.upcomingMembership
@@ -258,6 +258,7 @@ const ClientDetails = ({ route }: any) => {
     const planEnd = displayMembership?.endDate ? startOfDay(parseISO(displayMembership.endDate)) : null
     const ended = !!planEnd && today > planEnd
     const canCollect = client?.role === 'primary' && (client?.balance ?? 0) > 0 && can('clients.collect')
+    const canUnfreeze = isPaused && can('clients.freeze')
     const canEditPlan = can('clients.edit') && canEdit
 
     // Status from the plan's own dates, so it never says Active on a plan that has ended.
@@ -283,7 +284,6 @@ const ClientDetails = ({ route }: any) => {
         ...(canUpgrade ? [{ key: 'upgrade', label: 'Upgrade plan', Icon: TrendingUp, onPress: () => navigate('Upgrade Membership', { clientId: client?._id }) }] : []),
         ...(can('clients.freeze') && !ended && (client?.membershipStatus === 'active' || client?.membershipStatus === 'trial')
             ? [{ key: 'pause', label: 'Pause membership', Icon: Pause, onPress: () => setShowPause(true) }] : []),
-        ...(can('clients.freeze') && isPaused ? [{ key: 'resume', label: 'Resume membership', Icon: Play, onPress: () => setShowPause(true) }] : []),
     ]
 
     if (isLoading) {
@@ -350,9 +350,9 @@ const ClientDetails = ({ route }: any) => {
 
             <CustomModal
                 visible={showPause}
-                title={`${isPaused ? "Resume" : "Pause"} Membership`}
-                message={`Are you sure you want to ${isPaused ? "resume" : "pause"} ${client?.name}'s membership?`}
-                confirmText={loader ? `${isPaused ? "Pausing..." : "Resuming..."}` : isPaused ? "Resume" : "Pause"}
+                title={`${isPaused ? "Unfreeze" : "Pause"} membership`}
+                message={`Are you sure you want to ${isPaused ? "unfreeze" : "pause"} ${client?.name}'s membership?`}
+                confirmText={loader ? `${isPaused ? "Unfreezing..." : "Pausing..."}` : isPaused ? "Unfreeze" : "Pause"}
                 cancelText="Cancel"
                 onConfirm={isPaused ? handleResume : handlePause}
                 onCancel={() => setShowPause(false)}
@@ -450,16 +450,31 @@ const ClientDetails = ({ route }: any) => {
                     </View>
                 </View>
 
-                {/* One main action, picked by what the client needs */}
-                {canCollect || can('clients.renew') ? (
+                {/* One main action, picked by what the client needs. Frozen plans unfreeze first. */}
+                {canUnfreeze || canCollect || can('clients.renew') ? (
                     <View style={{ paddingHorizontal: spacing.md, flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-                        {canCollect ? (
+                        {canUnfreeze ? (
+                            <Pressable style={[themed($primaryBtn), { flex: 1 }]} onPress={() => setShowPause(true)} accessibilityRole="button">
+                                <Play size={18} color={colors.white} />
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: colors.white, flexShrink: 1 }}>Unfreeze</Text>
+                            </Pressable>
+                        ) : canCollect ? (
                             <Pressable style={[themed($primaryBtn), { flex: 1 }]} onPress={() => setShowCollectModal(true)} accessibilityRole="button">
                                 <Wallet size={18} color={colors.white} />
                                 <Text weight="semiBold" numberOfLines={1} style={{ color: colors.white, flexShrink: 1 }}>Collect {rupees(client?.balance ?? 0)}</Text>
                             </Pressable>
                         ) : null}
-                        {can('clients.renew') ? (
+                        {canUnfreeze && canCollect ? (
+                            <Pressable
+                                style={[themed($tonalBtn), { flex: 1, backgroundColor: tonal.background }]}
+                                onPress={() => setShowCollectModal(true)}
+                                accessibilityRole="button"
+                            >
+                                <Wallet size={18} color={tonal.text} />
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: tonal.text, flexShrink: 1 }}>Collect {rupees(client?.balance ?? 0)}</Text>
+                            </Pressable>
+                        ) : null}
+                        {!canUnfreeze && can('clients.renew') ? (
                             <Pressable
                                 style={[themed(canCollect ? $tonalBtn : $primaryBtn), { flex: 1, backgroundColor: canCollect ? tonal.background : colors.primary }]}
                                 onPress={renew}
@@ -503,7 +518,7 @@ const ClientDetails = ({ route }: any) => {
                                 <View style={[themed($progressFill), { width: `${(membershipDays.progress || 0) * 100}%`, backgroundColor: barColor }]} />
                             </View>
                             {isPaused ? (
-                                <Text size="xxs" style={{ color: colors.primary, marginTop: spacing.xs }}>Paused — the end date moves out when it resumes</Text>
+                                <Text size="xxs" style={{ color: colors.primary, marginTop: spacing.xs }}>Paused — the end date moves out when you unfreeze</Text>
                             ) : null}
                             {client?.activeMembership && client?.upcomingMembership ? (
                                 <View style={themed($upNext)}>

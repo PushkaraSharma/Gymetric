@@ -8,6 +8,7 @@ import {
     inviteStaff,
     listAttendance,
     listStaff,
+    updatePunch,
     updateStaff,
     voidPunch,
 } from "../controllers/staffController.js";
@@ -23,6 +24,7 @@ export async function staffRoutes(fastify: any) {
     fastify.get("/attendance/today", max, attendanceBoard);
     fastify.get("/attendance/summary", max, attendanceSummary);
     fastify.post("/punches/:punchId/void", max, voidPunch);
+    fastify.patch("/punches/:punchId", max, updatePunch);
     fastify.get("/:id", getStaff);
     fastify.patch("/:id", updateStaff);
     fastify.get("/:id/invite", inviteStaff);

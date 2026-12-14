@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, View, ViewStyle } from 'react-native'
 import { Fingerprint } from 'lucide-react-native'
 import Toast from 'react-native-toast-message'
 import { Text } from '@/components/Text'
+import { Button } from '@/components/Button'
 import { AppSheet } from '@/components/common/AppSheet'
 import { useAppTheme } from '@/theme/context'
 import { api } from '@/services/Api'
@@ -20,6 +21,8 @@ type Props = {
   canEdit: boolean
   // Bumps when the parent changes something that affects the door (payment, renewal).
   refreshKey?: unknown
+  // Open the register sheet as soon as the reader is ready (after adding a client or staff).
+  autoStart?: boolean
   style?: ViewStyle
 }
 
@@ -43,7 +46,7 @@ const POLL_MS = 2000
 
 type Phase = 'starting' | 'waiting' | 'saving' | 'error'
 
-export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props) {
+export function FingerprintCard({ kind, id, canEdit, refreshKey, autoStart, style }: Props) {
   const { themed, theme: { colors, spacing } } = useAppTheme()
   const hasReader = useFeature('biometric')
   const readerReady = useReaderReady()
@@ -56,6 +59,7 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
   // Each open of the sheet is a session; once it ends (saved, cancelled or closed) its late replies are ignored.
   const session = useRef(0)
   const finished = useRef(true)
+  const autoStarted = useRef(false)
 
   const load = useCallback(async () => {
     const response = await calls[kind].view(id)
@@ -75,15 +79,17 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
   }, [load])
 
   // Like the web: the sheet starts registration on the reader as it opens.
-  const openSheet = async () => {
+  const openSheet = useCallback(async (opts?: { silent?: boolean }) => {
     if (!view?.readerEnabled || !readerReady) {
-      Toast.show({
-        type: 'error',
-        text1: 'Entrance reader is not set up',
-        text2: view?.readerEnabled
-          ? 'Connect it in Settings → Entrance reader, then register fingerprints.'
-          : 'Turn it on in Settings → Entrance reader, then register fingerprints.',
-      })
+      if (!opts?.silent) {
+        Toast.show({
+          type: 'error',
+          text1: 'Entrance reader is not set up',
+          text2: view?.readerEnabled
+            ? 'Connect it in Settings → Entrance reader, then register fingerprints.'
+            : 'Turn it on in Settings → Entrance reader, then register fingerprints.',
+        })
+      }
       return
     }
     const run = ++session.current
@@ -101,7 +107,15 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
     setPin(response.data?.pin ?? null)
     setPhase('waiting')
     setOpen(true)
-  }
+  }, [view, readerReady, kind, id])
+
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !view || !canEdit) return
+    if (!view.readerEnabled || !readerReady) return
+    if (view.fingerprint.status === 'enrolled' || view.fingerprint.doorLock) return
+    autoStarted.current = true
+    openSheet({ silent: true })
+  }, [autoStart, view, canEdit, readerReady, openSheet])
 
   // Poll only after start succeeded, so every reply already reflects this registration, and close on its own once
   // the reader uploads the finger (the server marks it enrolled).
@@ -196,16 +210,14 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
             </View>
           ) : null}
           <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
-            <Pressable style={[themed($sheetBtn), { flex: 1 }]} onPress={dismiss} disabled={phase === 'saving'}>
-              <Text weight="semiBold" size="sm" text="Cancel" />
-            </Pressable>
-            <Pressable
-              style={[themed($sheetBtn), { flex: 1, opacity: phase === 'waiting' ? 1 : 0.5 }]}
+            <Button title="Cancel" variant="tonal" style={{ flex: 1 }} onPress={dismiss} disabled={phase === 'saving'} />
+            <Button
+              title="Mark enrolled"
+              style={{ flex: 1 }}
               onPress={markEnrolled}
               disabled={phase !== 'waiting'}
-            >
-              {phase === 'saving' ? <ActivityIndicator size="small" color={colors.text} /> : <Text weight="semiBold" size="sm" text="Mark enrolled" />}
-            </Pressable>
+              loading={phase === 'saving'}
+            />
           </View>
         </View>
       </AppSheet>
@@ -279,15 +291,6 @@ const $btn: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderRadius: 999,
   borderWidth: 1,
   borderColor: colors.border,
-})
-
-const $sheetBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  height: 48,
-  borderRadius: 14,
-  borderWidth: 1,
-  borderColor: colors.border,
-  alignItems: 'center',
-  justifyContent: 'center',
 })
 
 const $alert: ThemedStyle<ViewStyle> = ({ spacing }) => ({

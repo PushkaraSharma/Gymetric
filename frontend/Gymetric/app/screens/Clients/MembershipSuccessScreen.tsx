@@ -137,7 +137,7 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
 
         {params.kind === 'new' && hasReader ? (
           <View style={{ width: '100%', marginTop: spacing.md }}>
-            <FingerprintCard kind="member" id={params.clientId} canEdit={canEnroll} />
+            <FingerprintCard kind="member" id={params.clientId} canEdit={canEnroll} autoStart />
           </View>
         ) : null}
       </ScrollView>

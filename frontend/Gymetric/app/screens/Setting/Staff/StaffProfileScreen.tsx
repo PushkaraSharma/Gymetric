@@ -1,12 +1,15 @@
 import { Linking, Pressable, ScrollView, View, ViewStyle } from 'react-native'
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useFocusEffect, useRoute } from '@react-navigation/native'
-import { ChevronLeft, ChevronRight, Phone, Send, SquarePen } from 'lucide-react-native'
+import DateTimePickerModal from 'react-native-modal-datetime-picker'
+import { ChevronLeft, ChevronRight, Clock, Phone, Send, SquarePen } from 'lucide-react-native'
+import Toast from 'react-native-toast-message'
 import { Screen } from '@/components/Screen'
 import { Text } from '@/components/Text'
 import { Header } from '@/components/Header'
 import { Button } from '@/components/Button'
 import { Skeleton } from '@/components/Skeleton'
+import { AppSheet } from '@/components/common/AppSheet'
 import ProfileInitialLogo from '@/components/ProfileInitialLogo'
 import { FingerprintCard } from '@/components/biometric/FingerprintCard'
 import { useAppTheme } from '@/theme/context'
@@ -16,7 +19,7 @@ import { ThemedStyle } from '@/theme/types'
 import { useFeature, usePermission } from '@/utils/permissions'
 import { formatPhone } from '@/utils/Helper'
 import { UpsellCard } from '@/components/premium/UpsellCard'
-import { formatShift, formatTimeOfDay, isoDay, isoMonth, WEEKDAYS_SHORT } from '@/utils/time'
+import { atDayTime, formatShift, formatTimeOfDay, isoDay, isoMonth, WEEKDAYS_SHORT } from '@/utils/time'
 import { shiftStatusLabel, StaffAttendanceStatus, StaffShiftCheckIn, StaffShiftStatus } from '@/utils/staffShift'
 import { shareInvite } from './StaffFormScreen'
 
@@ -42,7 +45,7 @@ const shiftMonth = (month: string, by: number) => {
 
 const StaffProfileScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
-  const { staffId } = useRoute<any>().params ?? {}
+  const { staffId, enrollFingerprint } = useRoute<any>().params ?? {}
   const canManage = usePermission('staff.manage')
   // Punches and the attendance calendar come with the reader (Max); Pro has staff logins only.
   const tracksAttendance = useFeature('biometric')
@@ -51,23 +54,22 @@ const StaffProfileScreen = () => {
   const [month, setMonth] = useState(isoMonth())
   const [days, setDays] = useState<Day[] | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [todayShifts, setTodayShifts] = useState<StaffShiftCheckIn[]>([])
+  const [selected, setSelected] = useState(isoDay())
+  const [dayShifts, setDayShifts] = useState<StaffShiftCheckIn[]>([])
   const [punches, setPunches] = useState<any[]>([])
+  const [punchSheet, setPunchSheet] = useState<{ punch?: any } | null>(null)
+  const [punchTime, setPunchTime] = useState(new Date())
+  const [pickingTime, setPickingTime] = useState(false)
+  const [savingPunch, setSavingPunch] = useState(false)
 
   const loadPerson = useCallback(async () => {
-    const [info, today] = await Promise.all([api.getStaff(staffId), tracksAttendance ? api.staffAttendance(staffId, isoDay()) : null])
+    const info = await api.getStaff(staffId)
     if (info.kind === 'ok') setPerson(info.data)
-    if (today?.kind === 'ok') {
-      setPunches(today.data?.punches ?? [])
-      setTodayShifts(today.data?.shifts ?? [])
-    }
-  }, [staffId, tracksAttendance])
+  }, [staffId])
 
   const loadMonth = useCallback(async () => {
     if (!tracksAttendance) return
     setDays(null)
-    setSelected(null)
     const response = await api.staffMonth(staffId, month)
     if (response.kind === 'ok') {
       setDays(response.data?.days ?? [])
@@ -75,17 +77,56 @@ const StaffProfileScreen = () => {
     } else setDays([])
   }, [staffId, month, tracksAttendance])
 
+  const loadDay = useCallback(async (date: string) => {
+    if (!tracksAttendance) return
+    const response = await api.staffAttendance(staffId, date)
+    if (response.kind === 'ok') {
+      setPunches((response.data?.punches ?? []).filter((row: any) => !row.voidedAt))
+      setDayShifts(response.data?.shifts ?? [])
+    }
+  }, [staffId, tracksAttendance])
+
+  useEffect(() => {
+    if (!selected.startsWith(month)) setSelected(month === isoMonth() ? isoDay() : `${month}-01`)
+  }, [month, selected])
+
   useFocusEffect(useCallback(() => { loadPerson() }, [loadPerson]))
   useFocusEffect(useCallback(() => { loadMonth() }, [loadMonth]))
+  useFocusEffect(useCallback(() => { loadDay(selected) }, [loadDay, selected]))
 
-  const punch = async () => {
-    const response = await api.addStaffPunch(staffId)
-    if (response.kind === 'ok') { loadPerson(); loadMonth() }
+  const refreshAttendance = () => { loadDay(selected); loadMonth() }
+
+  const openRecord = () => {
+    setPunchTime(selected === isoDay() ? new Date() : atDayTime(selected, new Date()))
+    setPunchSheet({})
   }
 
-  const voidPunch = async (id: string) => {
+  const openEdit = (punch: any) => {
+    setPunchTime(new Date(punch.punchedAt))
+    setPunchSheet({ punch })
+  }
+
+  const closePunchSheet = () => { if (!savingPunch) setPunchSheet(null) }
+
+  const savePunch = async () => {
+    const stamped = atDayTime(selected, punchTime)
+    if (stamped.getTime() > Date.now() + 60_000) {
+      Toast.show({ type: 'error', text1: "Can't record a future time" })
+      return
+    }
+    setSavingPunch(true)
+    const response = punchSheet?.punch
+      ? await api.updateStaffPunch(punchSheet.punch._id, { punchedAt: stamped.toISOString() })
+      : await api.addStaffPunch(staffId, { punchedAt: stamped.toISOString() })
+    setSavingPunch(false)
+    if (response.kind !== 'ok') return
+    setPunchSheet(null)
+    refreshAttendance()
+  }
+
+  const deletePunch = async (id: string) => {
     const response = await api.voidStaffPunch(id)
-    if (response.kind === 'ok') { loadPerson(); loadMonth() }
+    if (response.kind === 'ok') refreshAttendance()
   }
 
   const invite = async () => {
@@ -119,7 +160,9 @@ const StaffProfileScreen = () => {
             : colors.success
   const shiftColor = (status: StaffShiftStatus) =>
     status === 'present' ? colors.success : status === 'late' ? colors.warning : status === 'absent' ? colors.error : colors.border
-  const picked = selected ? byDate.get(selected) : undefined
+  const dayTitle = selected === isoDay()
+    ? 'Today'
+    : new Date(`${selected}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
 
   return (
     <Screen preset="fixed" contentContainerStyle={{ flex: 1 }} safeAreaEdges={['bottom']}>
@@ -167,41 +210,10 @@ const StaffProfileScreen = () => {
           </View>
         </View>
 
-        <FingerprintCard kind="staff" id={staffId} canEdit={canManage} />
+        <FingerprintCard kind="staff" id={staffId} canEdit={canManage} autoStart={!!enrollFingerprint} />
 
         {tracksAttendance ? (
           <>
-            <View style={themed($card)}>
-              <Text weight="semiBold" text="Today" />
-              {punches.length === 0 ? (
-                <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="No punches yet today." />
-              ) : null}
-              {todayShifts.map((shift) => (
-                <View key={`${shift.start}-${shift.end}`} style={themed($punch)}>
-                  <Text size="xs" text={formatShift(shift)} />
-                  <Text size="xs" weight="semiBold" style={{ color: shiftColor(shift.status) }} text={shiftStatusLabel(shift)} />
-                </View>
-              ))}
-              {punches.length > 0 ? punches.map((item) => (
-                <View key={item._id} style={themed($punch)}>
-                  <View>
-                    <Text
-                      size="xs"
-                      text={formatTimeOfDay(item.punchedAt)}
-                      style={item.voidedAt ? { color: colors.textDim, textDecorationLine: 'line-through' } : undefined}
-                    />
-                    <Text size="xxs" style={{ color: colors.textDim }} text={item.source === 'device' ? 'Reader' : 'Manual'} />
-                  </View>
-                  {canPunch && !item.voidedAt && (
-                    <Pressable hitSlop={8} onPress={() => voidPunch(item._id)}>
-                      <Text size="xs" style={{ color: colors.error }} text="Void" />
-                    </Pressable>
-                  )}
-                </View>
-              )) : null}
-              {canPunch && <Button title="Record punch" variant="outline" onPress={punch} style={{ marginTop: spacing.sm }} />}
-            </View>
-
             <View style={themed($card)}>
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
                 <Pressable hitSlop={10} onPress={() => setMonth((m) => shiftMonth(m, -1))}>
@@ -244,9 +256,13 @@ const StaffProfileScreen = () => {
                     const day = byDate.get(date)
                     const fill = day ? dayColor(day) : 'transparent'
                     return (
-                      <Pressable key={date} style={$cell} disabled={!day} onPress={() => setSelected((s) => (s === date ? null : date))}>
-                        <View style={[themed($dot), { backgroundColor: fill }]}>
-                          <Text size="xxs" weight="semiBold" style={{ color: fill === 'transparent' ? colors.textDim : colors.white }} text={String(i + 1)} />
+                      <Pressable key={date} style={$cell} disabled={!day} onPress={() => setSelected(date)}>
+                        <View style={[
+                          themed($dot),
+                          { backgroundColor: fill },
+                          selected === date && { borderWidth: 2, borderColor: colors.primary },
+                        ]}>
+                          <Text size="xxs" weight="semiBold" style={{ color: fill === 'transparent' ? (selected === date ? colors.primary : colors.textDim) : colors.white }} text={String(i + 1)} />
                         </View>
                         {/* One small dot per shift, so a two-shift day shows both. */}
                         <View style={{ flexDirection: 'row', gap: 2, height: 5, marginTop: 2 }}>
@@ -259,17 +275,32 @@ const StaffProfileScreen = () => {
                   })}
                 </View>
               )}
-              {picked && picked.shifts.length > 0 ? (
-                <View style={{ marginTop: spacing.sm }}>
-                  <Text size="xs" weight="semiBold" text={new Date(`${picked.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} />
-                  {picked.shifts.map((shift) => (
-                    <View key={shift.start} style={themed($punch)}>
-                      <Text size="xs" text={formatShift(shift)} />
-                      <Text size="xs" weight="semiBold" style={{ color: shiftColor(shift.status) }} text={shiftStatusLabel(shift)} />
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+              <View style={{ marginTop: spacing.md }}>
+                <Text weight="semiBold" text={dayTitle} />
+                {dayShifts.length === 0 && punches.length === 0 ? (
+                  <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="No punches this day." />
+                ) : null}
+                {dayShifts.map((shift) => (
+                  <View key={`${shift.start}-${shift.end}`} style={themed($punch)}>
+                    <Text size="xs" text={formatShift(shift)} />
+                    <Text size="xs" weight="semiBold" style={{ color: shiftColor(shift.status) }} text={shiftStatusLabel(shift)} />
+                  </View>
+                ))}
+                {punches.map((item) => (
+                  <View key={item._id} style={themed($punch)}>
+                    <Pressable style={{ flex: 1 }} onPress={canPunch ? () => openEdit(item) : undefined}>
+                      <Text size="xs" text={formatTimeOfDay(item.punchedAt)} />
+                      <Text size="xxs" style={{ color: colors.textDim }} text={item.source === 'device' ? 'Reader' : 'Manual'} />
+                    </Pressable>
+                    {canPunch ? (
+                      <Pressable hitSlop={8} onPress={() => deletePunch(item._id)}>
+                        <Text size="xs" style={{ color: colors.error }} text="Delete" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+                {canPunch ? <Button title="Record punch" variant="outline" onPress={openRecord} style={{ marginTop: spacing.sm }} /> : null}
+              </View>
             </View>
           </>
         ) : (
@@ -281,6 +312,29 @@ const StaffProfileScreen = () => {
           />
         )}
       </ScrollView>
+
+      <AppSheet visible={!!punchSheet} onClose={closePunchSheet} dismissible={!savingPunch && !pickingTime}>
+        <Text weight="semiBold" size="lg" text={punchSheet?.punch ? 'Edit punch' : 'Record punch'} />
+        <Text size="xs" style={{ color: colors.textDim, marginTop: 4, marginBottom: spacing.md }} text={dayTitle} />
+        <Pressable style={themed($timeRow)} onPress={() => setPickingTime(true)}>
+          <Clock size={16} color={colors.textDim} />
+          <Text weight="semiBold" text={formatTimeOfDay(punchTime)} />
+        </Pressable>
+        <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
+          <Button title="Cancel" variant="tonal" style={{ flex: 1 }} onPress={closePunchSheet} disabled={savingPunch} />
+          <Button title="Save" style={{ flex: 1 }} onPress={savePunch} loading={savingPunch} />
+        </View>
+      </AppSheet>
+      <DateTimePickerModal
+        isVisible={pickingTime}
+        mode="time"
+        is24Hour={false}
+        locale="en_US"
+        date={punchTime}
+        maximumDate={selected === isoDay() ? new Date() : undefined}
+        onConfirm={(date) => { setPunchTime(date); setPickingTime(false) }}
+        onCancel={() => setPickingTime(false)}
+      />
     </Screen>
   )
 }
@@ -314,6 +368,18 @@ const $punch: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingVertical: spacing.xs,
   borderBottomWidth: 1,
   borderBottomColor: colors.border,
+})
+
+const $timeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: spacing.sm,
+  paddingVertical: spacing.sm,
+  paddingHorizontal: spacing.md,
+  borderRadius: 12,
+  borderWidth: 1,
+  borderColor: colors.border,
+  backgroundColor: colors.background,
 })
 
 const $week: ViewStyle = { flexDirection: 'row', flexWrap: 'wrap' }

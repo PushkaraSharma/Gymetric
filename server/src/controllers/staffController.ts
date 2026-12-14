@@ -431,6 +431,7 @@ export const addPunch = async (request: FastifyRequest, reply: FastifyReply) => 
     const body = (request.body ?? {}) as { punchedAt?: string; note?: string };
     const punchedAt = body.punchedAt ? new Date(body.punchedAt) : new Date();
     if (Number.isNaN(punchedAt.getTime())) return deny(reply, 400, "Enter a valid time");
+    if (punchedAt.getTime() > Date.now() + 60_000) return deny(reply, 400, "Can't record a future time");
 
     const [row] = await db.insert(staffAttendance).values({
         branchId: gymId,
@@ -442,6 +443,25 @@ export const addPunch = async (request: FastifyRequest, reply: FastifyReply) => 
     }).returning();
 
     return reply.status(201).send({ success: true, data: serializePunch(row) });
+};
+
+export const updatePunch = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!can(request, "attendance.manage")) return forbid(reply);
+    const { gymId } = sessionOf(request);
+    const { punchId } = request.params as { punchId: string };
+    const punchedAt = new Date((request.body as { punchedAt?: string })?.punchedAt ?? "");
+    if (Number.isNaN(punchedAt.getTime())) return deny(reply, 400, "Enter a valid time");
+    if (punchedAt.getTime() > Date.now() + 60_000) return deny(reply, 400, "Can't record a future time");
+
+    const [row] = await db.select().from(staffAttendance).where(and(
+        eq(staffAttendance.id, punchId),
+        eq(staffAttendance.branchId, gymId),
+    )).limit(1);
+    if (!row) return deny(reply, 404, "Punch not found");
+    if (row.voidedAt) return deny(reply, 400, "This punch was deleted");
+
+    const [updated] = await db.update(staffAttendance).set({ punchedAt }).where(eq(staffAttendance.id, row.id)).returning();
+    return reply.send({ success: true, data: serializePunch(updated) });
 };
 
 export const voidPunch = async (request: FastifyRequest, reply: FastifyReply) => {

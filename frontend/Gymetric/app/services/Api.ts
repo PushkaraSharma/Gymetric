@@ -394,8 +394,12 @@ export class Api {
     return this.apiRequest('get', `/api/staff/${id}/attendance`, undefined, { date });
   };
 
-  addStaffPunch = async (id: string, note?: string) => {
-    return this.apiRequest('post', `/api/staff/${id}/punches`, note ? { note } : {});
+  addStaffPunch = async (id: string, body?: { note?: string; punchedAt?: string }) => {
+    return this.apiRequest('post', `/api/staff/${id}/punches`, body ?? {});
+  };
+
+  updateStaffPunch = async (punchId: string, body: { punchedAt: string }) => {
+    return this.apiRequest('patch', `/api/staff/punches/${punchId}`, body);
   };
 
   voidStaffPunch = async (punchId: string) => {
@@ -408,7 +412,8 @@ export class Api {
   unpairReader = async () => this.apiRequest('post', '/api/biometric/device/unpair', {});
   openDoor = async () => this.apiRequest('post', '/api/biometric/device/open', {});
   doorCommand = async (commandId: number) => this.apiRequest('get', `/api/biometric/device/commands/${commandId}`);
-  checkins = async (date: string) => this.apiRequest('get', '/api/biometric/checkins', undefined, { date });
+  checkins = async (params: { date?: string; from?: string; to?: string; page?: number; limit?: number }) =>
+    this.apiRequest('get', '/api/biometric/checkins', undefined, params);
   attendanceDay = async () => this.apiRequest('get', '/api/attendance');
   doorAlert = async () => this.apiRequest('get', '/api/attendance/door-alert');
   memberFingerprint = async (id: string) => this.apiRequest('get', `/api/biometric/members/${id}`);

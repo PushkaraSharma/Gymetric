@@ -27,7 +27,7 @@ export const WHATSAPP_STATUS_CHIPS = [
 ]
 
 export const WHATSAPP_TEMPLATE_CHIPS = [
-  { id: 'all', label: 'All' },
+  { id: 'all', label: 'All types' },
   ...Object.entries(WHATSAPP_TEMPLATE_LABELS).map(([id, label]) => ({ id, label })),
 ]
 

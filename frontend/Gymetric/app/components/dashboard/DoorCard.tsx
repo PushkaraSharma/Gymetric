@@ -2,18 +2,11 @@ import React from 'react'
 import { Pressable, View, ViewStyle } from 'react-native'
 import { Fingerprint } from 'lucide-react-native'
 import { Text } from '@/components/Text'
+import { GateEntryRow, type GateEntry } from '@/components/biometric/GateEntryRow'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
-import { formatTimeOfDay } from '@/utils/time'
 
-export type GateEntry = {
-  _id: string
-  memberId?: string | null
-  name?: string | null
-  status: 'granted' | 'denied' | string
-  denyReason?: string | null
-  punchedAt: string
-}
+export type { GateEntry }
 
 type Props = {
   entries: GateEntry[]
@@ -21,14 +14,6 @@ type Props = {
 }
 
 const LIST_LIMIT = 8
-
-// Entries from earlier days carry their date so yesterday's 9 PM doesn't read as tonight.
-const entryTime = (iso: string) => {
-  const date = new Date(iso)
-  const time = formatTimeOfDay(date)
-  if (date.toDateString() === new Date().toDateString()) return time
-  return `${date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${time}`
-}
 
 export function GateEntriesCard({ entries, onOpenClient }: Props) {
   const { themed, theme: { colors, spacing } } = useAppTheme()
@@ -39,23 +24,15 @@ export function GateEntriesCard({ entries, onOpenClient }: Props) {
       {rows.length === 0 ? (
         <Text size="xs" style={{ color: colors.textDim, padding: spacing.md }} text="No check-ins yet." />
       ) : (
-        rows.map((entry, index) => {
-          const granted = entry.status === 'granted'
-          return (
-            <Pressable
-              key={entry._id}
-              style={[themed($row), index === rows.length - 1 && { borderBottomWidth: 0 }]}
-              disabled={!entry.memberId}
-              onPress={() => entry.memberId && onOpenClient(entry.memberId)}
-            >
-              <View style={{ flex: 1 }}>
-                <Text size="sm" weight="medium" numberOfLines={1} text={entry.name ?? 'Unknown finger'} />
-                <Text size="xxs" style={{ color: granted ? colors.textDim : colors.error }} text={granted ? 'Door opened' : entry.denyReason ?? 'Refused'} />
-              </View>
-              <Text size="xs" style={{ color: colors.textDim }} text={entryTime(entry.punchedAt)} />
-            </Pressable>
-          )
-        })
+        rows.map((entry, index) => (
+          <GateEntryRow
+            key={entry._id}
+            entry={entry}
+            onOpenClient={onOpenClient}
+            grouped
+            showDivider={index > 0}
+          />
+        ))
       )}
     </View>
   )
@@ -92,16 +69,6 @@ const $setupCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   padding: spacing.md,
   borderWidth: 1,
   borderColor: colors.border,
-})
-
-const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  flexDirection: 'row',
-  alignItems: 'center',
-  gap: spacing.sm,
-  paddingVertical: spacing.sm,
-  paddingHorizontal: spacing.md,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.border,
 })
 
 const $icon: ViewStyle = { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }

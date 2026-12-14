@@ -201,14 +201,14 @@ const Home = () => {
         value: summary?.checkedInToday ?? 0,
         icon: <DoorOpen size={16} color={theme.colors.success} />,
         color: theme.colors.success,
-        onPress: () => navigate('Attendance'),
+        onPress: () => navigate('Attendance', { focus: 'checkedIn' }),
       },
       {
         label: 'Visitors this month',
         value: summary?.uniqueVisitorsThisMonth ?? 0,
         icon: <Users size={16} color={theme.colors.palette.indigo500} />,
         color: theme.colors.palette.indigo500,
-        onPress: () => navigate('Attendance'),
+        onPress: () => navigate('GateLog', { period: 'this_month' }),
       },
     ] : []),
   ], [summary, theme.colors, readerReady])
@@ -384,7 +384,7 @@ const Home = () => {
                   <>
                     <View style={styles.sectionHeader}>
                       <Text style={styles.sectionTitle}>Gate entries</Text>
-                      <Pressable onPress={() => navigate('Attendance')}>
+                      <Pressable onPress={() => navigate('GateLog')}>
                         <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
                       </Pressable>
                     </View>
