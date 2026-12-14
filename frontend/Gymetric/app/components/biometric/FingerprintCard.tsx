@@ -230,7 +230,7 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, autoStart, styl
         <Fingerprint size={16} color={colors.success} />
         <Text size="xs" weight="semiBold" style={{ flex: 1 }} text="Fingerprint enrolled" />
         {canEdit && canEnroll ? (
-          <Pressable onPress={openSheet} hitSlop={8}>
+          <Pressable onPress={() => openSheet()} hitSlop={8}>
             <Text size="xxs" weight="semiBold" style={{ color: colors.primary }} text="Re-enroll" />
           </Pressable>
         ) : null}
@@ -249,7 +249,7 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, autoStart, styl
         <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }} text={hint} />
         {canEdit && (canEnroll || !readerSet) && (
           <View style={{ flexDirection: 'row', marginTop: spacing.xs }}>
-            <Pressable style={[themed($btn), { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={openSheet}>
+            <Pressable style={[themed($btn), { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={() => openSheet()}>
               <Text size="xxs" weight="semiBold" style={{ color: colors.white }} text="Register fingerprint" />
             </Pressable>
           </View>
