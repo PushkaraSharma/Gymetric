@@ -63,6 +63,14 @@ export function useWhatsAppOn() {
   return planHasIt && (gymInfo?.whatsappOn ?? true)
 }
 
+// Max with the entrance reader switched on, paired and heard from. Door numbers and attendance only make sense then.
+// A server from before `readerReady` existed only reports the plan.
+export function useReaderReady() {
+  const gymInfo = useAppSelector(selectGymInfo)
+  const planHasIt = useFeature('biometric')
+  return planHasIt && (gymInfo?.readerReady ?? true)
+}
+
 export function useFeature(feature: Feature) {
   return useFeatures()(feature)
 }

@@ -92,6 +92,17 @@ async function activeDevice(branchId: string) {
     return device ?? null;
 }
 
+/**
+ * The reader counts as set up once it is switched on, paired, and has reached this server at least once since pairing.
+ * The server can't ping a reader behind the gym's router; the reader calling in is the proof the connection works.
+ */
+export async function readerReady(branchId: string) {
+    const [branch] = await db.select({ enabled: branches.attendanceEnabled }).from(branches).where(eq(branches.id, branchId)).limit(1);
+    if (!branch?.enabled) return false;
+    const device = await activeDevice(branchId);
+    return device?.lastHeartbeatAt != null;
+}
+
 async function deviceBySerial(serial: string | undefined) {
     const sn = serial?.trim().toUpperCase();
     if (!sn) return null;
@@ -630,7 +641,8 @@ export const pairDevice = async (request: FastifyRequest, reply: FastifyReply) =
     if (taken && taken.branchId !== gymId) return deny(reply, 409, "That reader is already paired to another gym.");
     await db.update(biometricDevices).set({ isActive: false }).where(eq(biometricDevices.branchId, gymId));
     if (taken) {
-        await db.update(biometricDevices).set({ isActive: true, branchId: gymId }).where(eq(biometricDevices.id, taken.id));
+        // Fresh pairing: the reader has to call in again before it counts as connected.
+        await db.update(biometricDevices).set({ isActive: true, branchId: gymId, lastHeartbeatAt: null }).where(eq(biometricDevices.id, taken.id));
     } else {
         await db.insert(biometricDevices).values({ branchId: gymId, serialNumber: serial, name: "Entrance", isActive: true });
     }

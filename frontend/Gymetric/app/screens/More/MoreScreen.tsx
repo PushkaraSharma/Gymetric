@@ -9,7 +9,7 @@ import { ThemedStyle } from '@/theme/types'
 import { navigate } from '@/navigators/navigationUtilities'
 import { useAppSelector } from '@/redux/Hooks'
 import { selectGymInfo } from '@/redux/state/GymStates'
-import { useFeatures, usePermissions, useViewer, type Feature } from '@/utils/permissions'
+import { useFeatures, usePermissions, useReaderReady, useViewer, type Feature } from '@/utils/permissions'
 import { PlanChip } from '@/components/premium/PlanChip'
 import { showPremium } from '@/utils/premium'
 import { UpsellCard } from '@/components/premium/UpsellCard'
@@ -34,10 +34,12 @@ const MoreScreen = () => {
   const has = useFeatures()
   const isOwner = useViewer().roleKey === 'owner'
   const canEditGym = can('settings.branch')
+  // On Max, Attendance waits for the entrance reader; until then Entrance reader is where to start.
+  const readerReady = useReaderReady()
 
   const tiles: Tile[] = [
     { key: 'staff', label: 'Staff', hint: 'Team, shifts and logins', icon: Users, route: 'Staff', visible: can('staff.view'), feature: 'staff' },
-    { key: 'attendance', label: 'Attendance', hint: 'Client check-ins and staff punches', icon: CalendarCheck, route: 'Attendance', visible: can('clients.view') || can('attendance.manage'), feature: 'biometric' },
+    { key: 'attendance', label: 'Attendance', hint: 'Client check-ins and staff punches', icon: CalendarCheck, route: 'Attendance', visible: (can('clients.view') || can('attendance.manage')) && (!has('biometric') || readerReady), feature: 'biometric' },
     { key: 'reports', label: 'Reports', hint: 'Day book, expiries, exports', icon: BarChart3, route: 'Reports', visible: can('reports.view') },
     { key: 'entrance', label: 'Entrance reader', hint: 'Fingerprint door access', icon: Fingerprint, route: 'Entrance', visible: can('entrance.manage') || can('door.open'), feature: 'biometric' },
     { key: 'plans', label: 'Memberships', hint: 'Plans, prices and durations', icon: CreditCard, route: 'Memberships', visible: can('settings.plans') },

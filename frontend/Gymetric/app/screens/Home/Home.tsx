@@ -27,9 +27,10 @@ import { OTA_VERSION } from '@/utils/Constants'
 import Constants from 'expo-constants'
 import { WhatsNewModal } from '@/components/WhatsNewModal'
 import { load, save } from '@/utils/LocalStorage'
-import { useFeature, usePermissions, useViewer, useWhatsAppOn } from '@/utils/permissions'
+import { useFeature, usePermissions, useReaderReady, useViewer, useWhatsAppOn } from '@/utils/permissions'
 import { QuickActionFab, type QuickAction } from '@/components/dashboard/QuickActionFab'
 import { UpsellCard } from '@/components/premium/UpsellCard'
+import { DoorCard, ReaderSetupCard, type GateEntry } from '@/components/dashboard/DoorCard'
 
 let hasShownBannerSession = false
 
@@ -62,6 +63,10 @@ export interface DashboardSummary {
   totalPlanRevenueLast6Months?: number
   // The viewer's own collections; sent to everyone, shown to those without revenue access.
   myCollections?: { today: number; todayCount: number; thisMonth: number }
+  // Max only (the server leaves them out otherwise).
+  checkedInToday?: number
+  uniqueVisitorsThisMonth?: number
+  recentEntries?: GateEntry[]
 }
 
 const Home = () => {
@@ -74,6 +79,8 @@ const Home = () => {
   const [summary, setSummary] = useState<DashboardSummary | null>(cachedSummary)
   const [showBanner, setShowBanner] = useState(false)
   const planHasWhatsapp = useFeature('whatsapp')
+  const planHasReader = useFeature('biometric')
+  const readerReady = useReaderReady()
   const hasWhatsapp = useWhatsAppOn()
   const viewer = useViewer()
   const can = usePermissions()
@@ -331,6 +338,19 @@ const Home = () => {
               )}
 
               {canClients ? <StatGrid stats={statItems} onStatPress={handleStatPress} /> : null}
+
+              {canClients && readerReady ? (
+                <DoorCard
+                  checkedInToday={summary?.checkedInToday ?? 0}
+                  activeMembers={summary?.activeMembers?.value ?? 0}
+                  uniqueVisitorsThisMonth={summary?.uniqueVisitorsThisMonth ?? 0}
+                  entries={summary?.recentEntries ?? []}
+                  onOpenAttendance={() => navigate('Attendance')}
+                  onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })}
+                />
+              ) : planHasReader && can('entrance.manage') ? (
+                <ReaderSetupCard onSetup={() => navigate('Entrance')} />
+              ) : null}
 
               {canRevenue ? (
                 <>
