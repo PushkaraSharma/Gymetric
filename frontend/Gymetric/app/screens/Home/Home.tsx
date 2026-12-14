@@ -2,7 +2,7 @@ import { AppState, ScrollView, Pressable, RefreshControl, View, StyleSheet, Text
 import { SafeAreaView } from 'react-native-safe-area-context'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppTheme } from '@/theme/context'
-import { Users, Activity as ActivityIconLucide, Clock, UserPlus, UserX, Wallet, IndianRupee, RefreshCw } from 'lucide-react-native'
+import { Users, Activity as ActivityIconLucide, Clock, UserPlus, UserX, Wallet, IndianRupee, RefreshCw, DoorOpen } from 'lucide-react-native'
 import { useAppDispatch, useAppSelector } from '@/redux/Hooks'
 import { selectDashboardSummary, selectGymInfo, setDashboardSummary } from '@/redux/state/GymStates'
 import { api } from '@/services/Api'
@@ -30,7 +30,7 @@ import { load, save } from '@/utils/LocalStorage'
 import { useFeature, usePermissions, useReaderReady, useViewer, useWhatsAppOn } from '@/utils/permissions'
 import { QuickActionFab, type QuickAction } from '@/components/dashboard/QuickActionFab'
 import { UpsellCard } from '@/components/premium/UpsellCard'
-import { DoorCard, ReaderSetupCard, type GateEntry } from '@/components/dashboard/DoorCard'
+import { GateEntriesCard, ReaderSetupCard, type GateEntry } from '@/components/dashboard/DoorCard'
 
 let hasShownBannerSession = false
 
@@ -169,21 +169,21 @@ const Home = () => {
       label: 'Active Now',
       value: summary?.activeMembers?.value ?? 0,
       trend: summary?.activeMembers?.trend,
-      icon: <ActivityIconLucide size={20} color={theme.colors.success} />,
+      icon: <ActivityIconLucide size={16} color={theme.colors.success} />,
       color: theme.colors.success,
       filter: 'Active',
     },
     {
       label: 'Expired',
       value: summary?.expiredMembers ?? 0,
-      icon: <UserX size={20} color={theme.colors.error} />,
+      icon: <UserX size={16} color={theme.colors.error} />,
       color: theme.colors.error,
       filter: 'Expired',
     },
     {
       label: 'Expiring Soon',
       value: summary?.expiringIn7Days ?? 0,
-      icon: <Clock size={20} color={theme.colors.palette.indigo500} />,
+      icon: <Clock size={16} color={theme.colors.palette.indigo500} />,
       color: theme.colors.palette.indigo500,
       filter: 'Expiring Soon',
     },
@@ -191,11 +191,27 @@ const Home = () => {
       label: 'New Joinees',
       value: summary?.newlyJoinedThisMonth?.value ?? 0,
       trend: summary?.newlyJoinedThisMonth?.trend,
-      icon: <UserPlus size={20} color={theme.colors.primary} />,
+      icon: <UserPlus size={16} color={theme.colors.primary} />,
       color: theme.colors.primary,
       filter: 'New this month',
     },
-  ], [summary, theme.colors])
+    ...(readerReady ? [
+      {
+        label: 'Checked in today',
+        value: summary?.checkedInToday ?? 0,
+        icon: <DoorOpen size={16} color={theme.colors.success} />,
+        color: theme.colors.success,
+        onPress: () => navigate('Attendance'),
+      },
+      {
+        label: 'Visitors this month',
+        value: summary?.uniqueVisitorsThisMonth ?? 0,
+        icon: <Users size={16} color={theme.colors.palette.indigo500} />,
+        color: theme.colors.palette.indigo500,
+        onPress: () => navigate('Attendance'),
+      },
+    ] : []),
+  ], [summary, theme.colors, readerReady])
 
   const navigateToMembers = (filter: string) => {
     tabNavigation.navigate('Clients', { filter })
@@ -233,13 +249,13 @@ const Home = () => {
           {isLoading ? (
             <View style={{ marginTop: theme.spacing.md }}>
               <Skeleton width="100%" height={180} borderRadius={24} style={{ marginBottom: 24 }} />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
-                <Skeleton width="48%" height={120} borderRadius={20} />
-                <Skeleton width="48%" height={120} borderRadius={20} />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Skeleton width="48%" height={72} borderRadius={16} />
+                <Skeleton width="48%" height={72} borderRadius={16} />
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 24 }}>
-                <Skeleton width="48%" height={120} borderRadius={20} />
-                <Skeleton width="48%" height={120} borderRadius={20} />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
+                <Skeleton width="48%" height={72} borderRadius={16} />
+                <Skeleton width="48%" height={72} borderRadius={16} />
               </View>
               <Skeleton width="100%" height={160} borderRadius={20} style={{ marginBottom: 16 }} />
             </View>
@@ -339,16 +355,7 @@ const Home = () => {
 
               {canClients ? <StatGrid stats={statItems} onStatPress={handleStatPress} /> : null}
 
-              {canClients && readerReady ? (
-                <DoorCard
-                  checkedInToday={summary?.checkedInToday ?? 0}
-                  activeMembers={summary?.activeMembers?.value ?? 0}
-                  uniqueVisitorsThisMonth={summary?.uniqueVisitorsThisMonth ?? 0}
-                  entries={summary?.recentEntries ?? []}
-                  onOpenAttendance={() => navigate('Attendance')}
-                  onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })}
-                />
-              ) : planHasReader && can('entrance.manage') ? (
+              {canClients && !readerReady && planHasReader && can('entrance.manage') ? (
                 <ReaderSetupCard onSetup={() => navigate('Entrance')} />
               ) : null}
 
@@ -373,6 +380,21 @@ const Home = () => {
               )}
 
               {canClients && (<>
+                {readerReady ? (
+                  <>
+                    <View style={styles.sectionHeader}>
+                      <Text style={styles.sectionTitle}>Gate entries</Text>
+                      <Pressable onPress={() => navigate('Attendance')}>
+                        <Text style={{ color: theme.colors.primary, fontWeight: '600' }}>View all</Text>
+                      </Pressable>
+                    </View>
+                    <GateEntriesCard
+                      entries={summary?.recentEntries ?? []}
+                      onOpenClient={(id) => navigate('Client Profile', { data: { _id: id } })}
+                    />
+                  </>
+                ) : null}
+
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>Recent Activity</Text>
                   <Pressable onPress={() => navigate('Activity')}>

@@ -1,7 +1,7 @@
 import React from 'react'
 import { Image, Pressable, ScrollView, View, ViewStyle, TextStyle } from 'react-native'
 import Constants from 'expo-constants'
-import { BarChart3, CalendarCheck, ChevronRight, CreditCard, Fingerprint, MapPin, Settings, Users } from 'lucide-react-native'
+import { BarChart3, CalendarCheck, ChevronRight, CreditCard, MapPin, Settings, Users } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
 import { Text } from '@/components/Text'
 import { useAppTheme } from '@/theme/context'
@@ -34,16 +34,15 @@ const MoreScreen = () => {
   const has = useFeatures()
   const isOwner = useViewer().roleKey === 'owner'
   const canEditGym = can('settings.branch')
-  // On Max, Attendance waits for the entrance reader; until then Entrance reader is where to start.
+  // On Max, Attendance waits for the entrance reader; setup lives in Settings.
   const readerReady = useReaderReady()
 
   const tiles: Tile[] = [
     { key: 'staff', label: 'Staff', hint: 'Team, shifts and logins', icon: Users, route: 'Staff', visible: can('staff.view'), feature: 'staff' },
     { key: 'attendance', label: 'Attendance', hint: 'Client check-ins and staff punches', icon: CalendarCheck, route: 'Attendance', visible: (can('clients.view') || can('attendance.manage')) && (!has('biometric') || readerReady), feature: 'biometric' },
     { key: 'reports', label: 'Reports', hint: 'Day book, expiries, exports', icon: BarChart3, route: 'Reports', visible: can('reports.view') },
-    { key: 'entrance', label: 'Entrance reader', hint: 'Fingerprint door access', icon: Fingerprint, route: 'Entrance', visible: can('entrance.manage') || can('door.open'), feature: 'biometric' },
     { key: 'plans', label: 'Memberships', hint: 'Plans, prices and durations', icon: CreditCard, route: 'Memberships', visible: can('settings.plans') },
-    { key: 'settings', label: 'Settings', hint: 'Notifications, WhatsApp, access', icon: Settings, route: 'Settings', visible: can('whatsapp.settings') || can('settings.branch') || can('reports.view') || can('settings.access') },
+    { key: 'settings', label: 'Settings', hint: 'Notifications, WhatsApp, access', icon: Settings, route: 'Settings', visible: can('whatsapp.settings') || can('settings.branch') || can('reports.view') || can('settings.access') || can('entrance.manage') || can('door.open') },
   ]
 
   return (

@@ -32,19 +32,14 @@ export function VisitCalendar({ id, refreshKey }: { id: string; refreshKey?: unk
   const [data, setData] = useState<Visits | null>(null)
   const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
-  // Clients who have never been to the door (or a reader that's off) get no empty calendar.
-  const [used, setUsed] = useState<boolean | null>(null)
 
   const load = useCallback(async () => {
     setData(null)
     setFailed(false)
     setSelected(null)
     const response = await api.memberVisits(id, month)
-    if (response.kind === 'ok') {
-      setData(response.data)
-      if (response.data?.lastVisitAt || response.data?.refused?.length) setUsed(true)
-      else setUsed((was) => was ?? false)
-    } else setFailed(true)
+    if (response.kind === 'ok') setData(response.data)
+    else setFailed(true)
   }, [id, month])
 
   useEffect(() => { load() }, [load, refreshKey])
@@ -62,8 +57,6 @@ export function VisitCalendar({ id, refreshKey }: { id: string; refreshKey?: unk
   const pickedVisit = selected ? visitByDate.get(selected) : undefined
   const pickedRefused = selected ? refusedByDate.get(selected) ?? [] : []
   const times = pickedVisit ? (pickedVisit.punchTimes?.length ? pickedVisit.punchTimes : [pickedVisit.firstIn]) : []
-
-  if (!used && !failed) return null
 
   return (
     <View style={themed($card)}>

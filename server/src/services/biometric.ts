@@ -296,6 +296,7 @@ async function startEnroll(branchId: string, subject: Subject) {
     if (!branch?.attendanceEnabled) return { error: "Turn the entrance reader on in Settings." };
     const device = await activeDevice(branchId);
     if (!device) return { error: "Pair the entrance reader first." };
+    if (!device.lastHeartbeatAt) return { error: "The entrance reader is not connected yet. Finish setup in Settings → Entrance reader." };
     let name: string;
     if (subject.kind === "member") {
         const [member] = await db.select().from(members).where(and(eq(members.id, subject.id), eq(members.branchId, branchId))).limit(1);

@@ -80,7 +80,7 @@ const ClientDetails = ({ route }: any) => {
     const openCollectOnLoad = useRef(!!route?.params?.openCollect)
     const [showImagePreview, setShowImagePreview] = useState(false)
     const [activity, setActivity] = useState<any[]>([])
-    const [activeTab, setActiveTab] = useState<'Payments' | 'Activity' | 'History'>('Payments')
+    const [activeTab, setActiveTab] = useState<'Payments' | 'Visits' | 'Activity'>('Payments')
     const [activityGroup, setActivityGroup] = useState<ActivityGroup>('All')
     const [editingPayment, setEditingPayment] = useState<any>(null)
     const [viewingPaymentId, setViewingPaymentId] = useState<string | null>(null)
@@ -200,13 +200,6 @@ const ClientDetails = ({ route }: any) => {
         if (!client?.paymentHistory?.length) return 0
         return client.paymentHistory.reduce((sum: number, p: any) => sum + (p.amount || 0), 0)
     }, [client?.paymentHistory])
-
-    const pastMemberships = useMemo(() =>
-        client?.membershipHistory?.filter((m: any) =>
-            m._id !== client?.activeMembership?._id && m._id !== client?.upcomingMembership?._id
-        ) || [],
-        [client]
-    )
 
     const sortedPayments = useMemo(() =>
         client?.paymentHistory?.slice().sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()) || [],
@@ -547,15 +540,9 @@ const ClientDetails = ({ route }: any) => {
                     </View>
                 ) : null}
 
-                {has('biometric') && can('clients.view') && client?._id ? (
-                    <View style={{ paddingHorizontal: spacing.md, marginTop: spacing.md }}>
-                        <VisitCalendar id={client._id} />
-                    </View>
-                ) : null}
-
                 {/* Tabs */}
                 <View style={themed($tabBar)} accessibilityRole="tablist">
-                    {([['Payments', sortedPayments.length], ['Activity', activity.length], ['History', pastMemberships.length]] as const).map(([tab, count]) => {
+                    {([['Payments', sortedPayments.length], ...(has('biometric') ? [['Visits', client?.visits ?? 0] as const] : []), ['Activity', activity.length]] as const).map(([tab, count]) => {
                         const on = activeTab === tab
                         return (
                             <Pressable key={tab} onPress={() => setActiveTab(tab)} style={[themed($tabBtn), on && { borderBottomColor: colors.primary }]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
@@ -677,29 +664,9 @@ const ClientDetails = ({ route }: any) => {
                         </>
                     )}
 
-                    {activeTab === 'History' && (
-                        <>
-                            {pastMemberships.length ? <View style={themed($listCard)}>{pastMemberships.map((h: any, i: number) => (
-                                <View key={i} style={[themed($listRow), i > 0 && themed($listRowDivider)]}>
-                                    <View style={[themed($rowIcon), { backgroundColor: colors.surface }]}>
-                                        <Calendar size={16} color={colors.textDim} />
-                                    </View>
-                                    <View style={{ flex: 1, marginLeft: spacing.sm }}>
-                                        <Text weight="medium" size="xs">{h.planName}</Text>
-                                        <Text size="xxs" style={{ color: colors.textDim }}>
-                                            {formatDate(h.startDate, 'dd MMM yyyy')} – {formatDate(h.endDate, 'dd MMM yyyy')}
-                                        </Text>
-                                    </View>
-                                    <View style={{ alignItems: 'flex-end' }}>
-                                        <Text size="xxs" style={{ textTransform: 'capitalize', color: colors.textDim }}>{h.status}</Text>
-                                        <Text weight="medium" size="sm">{rupees(h.totalAmount)}</Text>
-                                    </View>
-                                </View>
-                            ))}</View> : (
-                                <NoDataFound title="No History" msg="No past memberships found" />
-                            )}
-                        </>
-                    )}
+                    {activeTab === 'Visits' && has('biometric') && client?._id ? (
+                        <VisitCalendar id={client._id} />
+                    ) : null}
                 </View>
             </ScrollView>
 

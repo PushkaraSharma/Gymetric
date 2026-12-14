@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, ScrollView, View } from 'react-native'
-import { Database, Download, MessageCircle, Receipt, ShieldCheck } from 'lucide-react-native'
+import { Database, Download, Fingerprint, MessageCircle, Receipt, ShieldCheck } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
 import { Header } from '@/components/Header'
 import { Skeleton } from '@/components/Skeleton'
@@ -23,6 +23,7 @@ const Setting = () => {
   const hasStaff = useFeature('staff')
   const hasReports = useFeature('reports')
   const planHasWhatsapp = useFeature('whatsapp')
+  const planHasReader = useFeature('biometric')
   const clients = useAppSelector(selectAllClients)
   const gym = useAppSelector(selectGymInfo)
   const canWhatsapp = can('whatsapp.settings')
@@ -54,6 +55,18 @@ const Setting = () => {
       <Header title="Settings" leftIcon="caretLeft" onLeftPress={goBack} backgroundColor={colors.surface} safeAreaTop />
       <ScrollView contentContainerStyle={{ padding: spacing.md }}>
         {/* Push alerts are personal, so they live on My Profile. */}
+        {can('entrance.manage') || can('door.open') ? (
+          <MenuSection title="ENTRANCE">
+            <MenuRow
+              icon={Fingerprint}
+              label="Entrance reader"
+              description="Pair the fingerprint door reader"
+              onPress={() => (planHasReader ? navigate('Entrance') : showPremium('biometric', 'settings_entrance'))}
+              right={planHasReader ? undefined : <PlanChip feature="biometric" />}
+            />
+          </MenuSection>
+        ) : null}
+
         {canWhatsapp ? (
           <MenuSection title="WHATSAPP">
             {hasWhatsapp === null ? (

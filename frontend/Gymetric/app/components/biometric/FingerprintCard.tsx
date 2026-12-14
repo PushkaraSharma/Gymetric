@@ -7,6 +7,7 @@ import { AppSheet } from '@/components/common/AppSheet'
 import { useAppTheme } from '@/theme/context'
 import { api } from '@/services/Api'
 import { ThemedStyle } from '@/theme/types'
+import { useFeature, useReaderReady } from '@/utils/permissions'
 
 type View_ = {
   readerEnabled: boolean
@@ -44,6 +45,8 @@ type Phase = 'starting' | 'waiting' | 'saving' | 'error'
 
 export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props) {
   const { themed, theme: { colors, spacing } } = useAppTheme()
+  const hasReader = useFeature('biometric')
+  const readerReady = useReaderReady()
   const [view, setView] = useState<View_ | null>(null)
   const [open, setOpen] = useState(false)
   const [reenroll, setReenroll] = useState(false)
@@ -59,7 +62,7 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
     if (response.kind === 'ok') setView(response.data)
   }, [kind, id])
 
-  useEffect(() => { load() }, [load, refreshKey])
+  useEffect(() => { if (hasReader) load() }, [hasReader, load, refreshKey])
 
   const finish = useCallback((snapshot?: View_) => {
     if (finished.current) return
@@ -73,22 +76,31 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
 
   // Like the web: the sheet starts registration on the reader as it opens.
   const openSheet = async () => {
+    if (!view?.readerEnabled || !readerReady) {
+      Toast.show({
+        type: 'error',
+        text1: 'Entrance reader is not set up',
+        text2: view?.readerEnabled
+          ? 'Connect it in Settings → Entrance reader, then register fingerprints.'
+          : 'Turn it on in Settings → Entrance reader, then register fingerprints.',
+      })
+      return
+    }
     const run = ++session.current
     finished.current = false
     setReenroll(view?.fingerprint.status === 'enrolled')
     setError(null)
     setPin(view?.fingerprint.pin ?? null)
     setPhase('starting')
-    setOpen(true)
     const response = await calls[kind].start(id)
     if (run !== session.current) return
-    if (response.kind === 'ok') {
-      setPin(response.data?.pin ?? null)
-      setPhase('waiting')
-    } else {
-      setError(response.message ?? 'Could not start registration on the reader.')
-      setPhase('error')
+    if (response.kind !== 'ok') {
+      finished.current = true
+      return
     }
+    setPin(response.data?.pin ?? null)
+    setPhase('waiting')
+    setOpen(true)
   }
 
   // Poll only after start succeeded, so every reply already reflects this registration, and close on its own once
@@ -132,49 +144,33 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
     load()
   }
 
-  if (!view?.readerEnabled) return null
+  if (!hasReader || !view) return null
   const { status, doorLock, canEnroll } = view.fingerprint
+  const readerSet = view.readerEnabled && readerReady
 
   const title =
-    doorLock === 'balance' ? 'Door locked: balance due'
-      : doorLock === 'membership' ? 'Door locked: no active plan'
-        : status === 'enrolled' ? 'Fingerprint enrolled'
-          : status === 'pending' ? 'Registration not finished'
-            : 'Fingerprint not enrolled'
+    !readerSet ? 'Entrance reader is not set up'
+      : doorLock === 'balance' ? 'Door locked: balance due'
+        : doorLock === 'membership' ? 'Door locked: no active plan'
+          : status === 'enrolled' ? 'Fingerprint enrolled'
+            : status === 'pending' ? 'Registration not finished'
+              : 'Fingerprint not enrolled'
 
   const hint =
-    doorLock === 'balance' ? 'Clear the balance and the reader opens for them again.'
-      : doorLock === 'membership' ? 'Renew the plan to register or restore the fingerprint.'
-        : status === 'pending' ? 'Tap Register fingerprint to try again.'
-          : status === 'enrolled' ? 'They can open the door with their finger.'
-            : 'Register once and they can walk in with their finger.'
+    !readerSet ? 'Set up the reader first, then register their fingerprint.'
+      : doorLock === 'balance' ? 'Clear the balance and the reader opens for them again.'
+        : doorLock === 'membership' ? 'Renew the plan to register or restore the fingerprint.'
+          : status === 'pending' ? 'Tap Register fingerprint to try again.'
+            : status === 'enrolled' ? 'They can open the door with their finger.'
+              : 'Register once and they can walk in with their finger.'
 
   const locked = !!doorLock
+  const blocked = !readerSet || locked
   const who = kind === 'member' ? 'client' : 'staff member'
   const waiting = phase === 'starting' || phase === 'waiting'
+  const enrolledQuiet = status === 'enrolled' && readerSet && !locked
 
-  return (
-    <View style={[themed($card), style]}>
-      <View style={[themed($icon), { backgroundColor: locked ? colors.errorBackground : status === 'enrolled' ? colors.successBackground : colors.primaryBackground }]}>
-        <Fingerprint size={20} color={locked ? colors.error : status === 'enrolled' ? colors.success : colors.primary} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text weight="semiBold" size="xs" text={title} style={locked ? { color: colors.error } : undefined} />
-        <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }} text={hint} />
-        {canEdit && canEnroll && (
-          <View style={{ flexDirection: 'row', marginTop: spacing.xs }}>
-            <Pressable style={[themed($btn), status !== 'enrolled' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={openSheet}>
-              <Text
-                size="xxs"
-                weight="semiBold"
-                style={{ color: status === 'enrolled' ? colors.text : colors.white }}
-                text={status === 'enrolled' ? 'Re-enroll' : 'Register fingerprint'}
-              />
-            </Pressable>
-          </View>
-        )}
-      </View>
-
+  const sheet = (
       <AppSheet visible={open} onClose={dismiss} dismissible={phase !== 'saving'}>
         <View style={{ gap: spacing.sm }}>
           <Text weight="semiBold" size="lg" text={reenroll ? 'Re-enroll fingerprint' : 'Register fingerprint'} />
@@ -213,9 +209,51 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
           </View>
         </View>
       </AppSheet>
+  )
+
+  // Enrolled is done; a full card is leftover space. Re-enroll stays as a small action.
+  if (enrolledQuiet) {
+    return (
+      <View style={[themed($compact), style]}>
+        <Fingerprint size={16} color={colors.success} />
+        <Text size="xs" weight="semiBold" style={{ flex: 1 }} text="Fingerprint enrolled" />
+        {canEdit && canEnroll ? (
+          <Pressable onPress={openSheet} hitSlop={8}>
+            <Text size="xxs" weight="semiBold" style={{ color: colors.primary }} text="Re-enroll" />
+          </Pressable>
+        ) : null}
+        {sheet}
+      </View>
+    )
+  }
+
+  return (
+    <View style={[themed($card), style]}>
+      <View style={[themed($icon), { backgroundColor: blocked ? colors.errorBackground : colors.primaryBackground }]}>
+        <Fingerprint size={20} color={blocked ? colors.error : colors.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text weight="semiBold" size="xs" text={title} style={blocked ? { color: colors.error } : undefined} />
+        <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }} text={hint} />
+        {canEdit && (canEnroll || !readerSet) && (
+          <View style={{ flexDirection: 'row', marginTop: spacing.xs }}>
+            <Pressable style={[themed($btn), { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={openSheet}>
+              <Text size="xxs" weight="semiBold" style={{ color: colors.white }} text="Register fingerprint" />
+            </Pressable>
+          </View>
+        )}
+      </View>
+      {sheet}
     </View>
   )
 }
+
+const $compact: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: spacing.sm,
+  paddingVertical: 4,
+})
 
 const $card: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: 'row',

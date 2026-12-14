@@ -1247,7 +1247,7 @@ export const getClientById = async (request: any, reply: any) => {
             return reply.status(404).send({ success: false, error: "Client not found" });
         }
 
-        const [activeMembership, upcomingMembership, history, paymentHistory] = await Promise.all([
+        const [activeMembership, upcomingMembership, history, paymentHistory, visitRow] = await Promise.all([
             populatedMembership(client.activeMembershipId, true),
             populatedMembership(client.upcomingMembershipId, false),
             db.select({ membership: memberships })
@@ -1256,7 +1256,11 @@ export const getClientById = async (request: any, reply: any) => {
                 .where(eq(membershipMembers.memberId, client.id))
                 .orderBy(desc(memberships.startDate)),
             paymentHistoryFor(db, client.id),
+            db.select({ visits: sql<number>`count(distinct to_char(${attendance.punchedAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD'))::int` })
+                .from(attendance)
+                .where(and(eq(attendance.memberId, client.id), eq(attendance.status, 'granted'))),
         ]);
+        const visits = Number(visitRow[0]?.visits ?? 0);
 
         // Latest WhatsApp send per payment (receipt at sale time, or an invoice sent later), so the payment row can
         // show whether it went and offer a resend.
@@ -1281,7 +1285,7 @@ export const getClientById = async (request: any, reply: any) => {
 
         return reply.send({
             success: true,
-            data: serializeMember(client, { activeMembership, upcomingMembership, membershipHistory, paymentHistory: paymentsWithStatus }),
+            data: serializeMember(client, { activeMembership, upcomingMembership, membershipHistory, paymentHistory: paymentsWithStatus, visits }),
         });
     } catch (error: any) {
         request.log.error(error);
