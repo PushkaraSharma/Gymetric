@@ -85,17 +85,24 @@ function Marquee({ text, color }: { text: string; color: string }) {
   useEffect(() => {
     if (!needsScroll || reduceMotion) return
     const distance = textWidth + LOOP_GAP
-    offset.setValue(0)
-    const loop = Animated.loop(
+    let live = true
+    const tick = () => {
+      offset.setValue(0)
       Animated.timing(offset, {
         toValue: -distance,
         duration: (distance / SCROLL_PX_PER_SEC) * 1000,
         easing: Easing.linear,
         useNativeDriver: true,
-      }),
-    )
-    loop.start()
-    return () => loop.stop()
+        isInteraction: false,
+      }).start(({ finished }) => {
+        if (live && finished) tick()
+      })
+    }
+    tick()
+    return () => {
+      live = false
+      offset.stopAnimation()
+    }
   }, [needsScroll, textWidth, reduceMotion, offset])
 
   if (reduceMotion) {
@@ -115,14 +122,16 @@ function Marquee({ text, color }: { text: string; color: string }) {
 
   return (
     <View style={$track} onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}>
-      {/* Wide so the sentence is measured in full, not clipped to the bar. */}
       <View pointerEvents="none" style={{ position: 'absolute', opacity: 0, width: 4000 }}>
         <Text
           size="xs"
           weight="semiBold"
           numberOfLines={1}
           ellipsizeMode="clip"
-          onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}
+          onTextLayout={(e) => {
+            const width = e.nativeEvent.lines[0]?.width
+            if (width) setTextWidth(Math.ceil(width))
+          }}
           text={text}
         />
       </View>
