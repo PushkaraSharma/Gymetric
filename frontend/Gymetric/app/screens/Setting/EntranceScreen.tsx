@@ -208,7 +208,10 @@ const EntranceScreen = () => {
                       ) : null}
                     </>
                   ) : (
-                    <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="Enter the serial number printed on the back of the reader." />
+                    <>
+                      <Text size="xs" style={{ color: colors.textDim, marginTop: 4 }} text="Works with eSSL and ZKTeco readers that connect over Wi‑Fi or a network cable and have Cloud Server (ADMS) in their Comm. menu. After pairing, you change a few settings on the reader." />
+                      <Text size="xs" style={{ color: colors.textDim, marginTop: spacing.xs }} text="Enter the serial number printed on the back of the reader." />
+                    </>
                   )}
 
                   {canManage && !device.paired ? (

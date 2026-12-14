@@ -46,6 +46,7 @@ const PLANS: { plan: SubscriptionPlan; pitch: string; lead?: string; points: str
       'Door opens only for active, paid members',
       'Automatic check-ins and visit history',
       'Staff attendance with late and absent marked',
+      'Works with eSSL and ZKTeco readers on Wi‑Fi or a network cable, after a few settings on the reader',
     ],
   },
 ]
