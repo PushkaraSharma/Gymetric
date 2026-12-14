@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View, ViewStyle } from 'react-native'
 import { Fingerprint } from 'lucide-react-native'
+import Toast from 'react-native-toast-message'
 import { Text } from '@/components/Text'
+import { AppSheet } from '@/components/common/AppSheet'
 import { useAppTheme } from '@/theme/context'
 import { api } from '@/services/Api'
 import { ThemedStyle } from '@/theme/types'
@@ -35,10 +37,22 @@ const calls = {
   },
 }
 
+// How often the open register sheet asks whether the reader has saved the finger (CoreWave web polls every 2s).
+const POLL_MS = 2000
+
+type Phase = 'starting' | 'waiting' | 'saving' | 'error'
+
 export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props) {
   const { themed, theme: { colors, spacing } } = useAppTheme()
   const [view, setView] = useState<View_ | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [reenroll, setReenroll] = useState(false)
+  const [phase, setPhase] = useState<Phase>('starting')
+  const [error, setError] = useState<string | null>(null)
+  const [pin, setPin] = useState<number | null>(null)
+  // Each open of the sheet is a session; once it ends (saved, cancelled or closed) its late replies are ignored.
+  const session = useRef(0)
+  const finished = useRef(true)
 
   const load = useCallback(async () => {
     const response = await calls[kind].view(id)
@@ -47,38 +61,97 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  // While the reader waits for a finger, poll so the card flips to Enrolled on its own.
+  const finish = useCallback((snapshot?: View_) => {
+    if (finished.current) return
+    finished.current = true
+    session.current++
+    if (snapshot) setView(snapshot)
+    setOpen(false)
+    Toast.show({ type: 'success', text1: 'Fingerprint saved' })
+    load()
+  }, [load])
+
+  // Like the web: the sheet starts registration on the reader as it opens.
+  const openSheet = async () => {
+    const run = ++session.current
+    finished.current = false
+    setReenroll(view?.fingerprint.status === 'enrolled')
+    setError(null)
+    setPin(view?.fingerprint.pin ?? null)
+    setPhase('starting')
+    setOpen(true)
+    const response = await calls[kind].start(id)
+    if (run !== session.current) return
+    if (response.kind === 'ok') {
+      setPin(response.data?.pin ?? null)
+      setPhase('waiting')
+    } else {
+      setError(response.message ?? 'Could not start registration on the reader.')
+      setPhase('error')
+    }
+  }
+
+  // Poll only after start succeeded, so every reply already reflects this registration, and close on its own once
+  // the reader uploads the finger (the server marks it enrolled).
   useEffect(() => {
-    if (view?.fingerprint.status !== 'pending') return
-    const timer = setInterval(load, 4000)
+    if (!open || phase !== 'waiting') return
+    const run = session.current
+    const timer = setInterval(async () => {
+      const response = await calls[kind].view(id)
+      if (run !== session.current) return
+      if (response.kind !== 'ok') {
+        clearInterval(timer)
+        setError('Lost touch with GymKarta. Close this and try again.')
+        setPhase('error')
+        return
+      }
+      if (response.data?.fingerprint?.status === 'enrolled') finish(response.data)
+    }, POLL_MS)
     return () => clearInterval(timer)
-  }, [view?.fingerprint.status, load])
+  }, [open, phase, kind, id, finish])
+
+  const markEnrolled = async () => {
+    const run = session.current
+    setPhase('saving')
+    const response = await calls[kind].confirm(id)
+    if (run !== session.current) return
+    if (response.kind === 'ok') finish()
+    else {
+      setError(response.message ?? 'Could not save the fingerprint.')
+      setPhase('waiting')
+    }
+  }
+
+  // Cancel, swipe down or tap outside: tell the reader to stop registering.
+  const dismiss = async () => {
+    if (finished.current) return
+    finished.current = true
+    session.current++
+    setOpen(false)
+    await calls[kind].cancel(id)
+    load()
+  }
 
   if (!view?.readerEnabled) return null
   const { status, doorLock, canEnroll } = view.fingerprint
-
-  const run = async (action: 'start' | 'confirm' | 'cancel') => {
-    setBusy(true)
-    const response = await calls[kind][action](id)
-    setBusy(false)
-    if (response.kind === 'ok') load()
-  }
 
   const title =
     doorLock === 'balance' ? 'Door locked: balance due'
       : doorLock === 'membership' ? 'Door locked: no active plan'
         : status === 'enrolled' ? 'Fingerprint enrolled'
-          : status === 'pending' ? 'Waiting for the finger'
+          : status === 'pending' ? 'Registration not finished'
             : 'Fingerprint not enrolled'
 
   const hint =
     doorLock === 'balance' ? 'Clear the balance and the reader opens for them again.'
       : doorLock === 'membership' ? 'Renew the plan to register or restore the fingerprint.'
-        : status === 'pending' ? 'Ask them to press the same finger on the reader 3 times, then tap Done.'
+        : status === 'pending' ? 'Tap Register fingerprint to try again.'
           : status === 'enrolled' ? 'They can open the door with their finger.'
             : 'Register once and they can walk in with their finger.'
 
   const locked = !!doorLock
+  const who = kind === 'member' ? 'client' : 'staff member'
+  const waiting = phase === 'starting' || phase === 'waiting'
 
   return (
     <View style={[themed($card), style]}>
@@ -89,31 +162,57 @@ export function FingerprintCard({ kind, id, canEdit, refreshKey, style }: Props)
         <Text weight="semiBold" size="xs" text={title} style={locked ? { color: colors.error } : undefined} />
         <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }} text={hint} />
         {canEdit && canEnroll && (
-          <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs }}>
-            {busy ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : status === 'pending' ? (
-              <>
-                <Pressable style={[themed($btn), { backgroundColor: colors.primary }]} onPress={() => run('confirm')}>
-                  <Text size="xxs" weight="semiBold" style={{ color: colors.white }} text="Done" />
-                </Pressable>
-                <Pressable style={themed($btn)} onPress={() => run('cancel')}>
-                  <Text size="xxs" weight="semiBold" text="Cancel" />
-                </Pressable>
-              </>
-            ) : (
-              <Pressable style={[themed($btn), status !== 'enrolled' && { backgroundColor: colors.primary }]} onPress={() => run('start')}>
-                <Text
-                  size="xxs"
-                  weight="semiBold"
-                  style={{ color: status === 'enrolled' ? colors.text : colors.white }}
-                  text={status === 'enrolled' ? 'Re-enroll' : 'Register fingerprint'}
-                />
-              </Pressable>
-            )}
+          <View style={{ flexDirection: 'row', marginTop: spacing.xs }}>
+            <Pressable style={[themed($btn), status !== 'enrolled' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={openSheet}>
+              <Text
+                size="xxs"
+                weight="semiBold"
+                style={{ color: status === 'enrolled' ? colors.text : colors.white }}
+                text={status === 'enrolled' ? 'Re-enroll' : 'Register fingerprint'}
+              />
+            </Pressable>
           </View>
         )}
       </View>
+
+      <AppSheet visible={open} onClose={dismiss} dismissible={phase !== 'saving'}>
+        <View style={{ gap: spacing.sm }}>
+          <Text weight="semiBold" size="lg" text={reenroll ? 'Re-enroll fingerprint' : 'Register fingerprint'} />
+          {error ? (
+            <View style={[themed($alert), { backgroundColor: colors.errorBackground }]}>
+              <Text size="xs" style={{ color: colors.error }} text={error} />
+            </View>
+          ) : null}
+          <Text size="sm" text={`Ask the ${who} to put their finger on the door reader. They usually need to press it three times.`} />
+          {[
+            'Wait for the reader to ask for a finger.',
+            'Press the same finger three times.',
+            'This closes by itself once the reader saves it.',
+            'Cancel tells the reader to stop registering.',
+          ].map((step, index) => (
+            <Text key={step} size="xs" style={{ color: colors.textDim }} text={`${index + 1}. ${step}`} />
+          ))}
+          {pin !== null ? <Text weight="semiBold" size="sm" text={`PIN ${pin}`} /> : null}
+          {waiting && !error ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text size="xs" style={{ color: colors.textDim }} text={phase === 'starting' ? 'Starting on the reader…' : 'Waiting for the fingerprint…'} />
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+            <Pressable style={[themed($sheetBtn), { flex: 1 }]} onPress={dismiss} disabled={phase === 'saving'}>
+              <Text weight="semiBold" size="sm" text="Cancel" />
+            </Pressable>
+            <Pressable
+              style={[themed($sheetBtn), { flex: 1, opacity: phase === 'waiting' ? 1 : 0.5 }]}
+              onPress={markEnrolled}
+              disabled={phase !== 'waiting'}
+            >
+              {phase === 'saving' ? <ActivityIndicator size="small" color={colors.text} /> : <Text weight="semiBold" size="sm" text="Mark enrolled" />}
+            </Pressable>
+          </View>
+        </View>
+      </AppSheet>
     </View>
   )
 }
@@ -142,4 +241,18 @@ const $btn: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderRadius: 999,
   borderWidth: 1,
   borderColor: colors.border,
+})
+
+const $sheetBtn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  height: 48,
+  borderRadius: 14,
+  borderWidth: 1,
+  borderColor: colors.border,
+  alignItems: 'center',
+  justifyContent: 'center',
+})
+
+const $alert: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  padding: spacing.sm,
+  borderRadius: 12,
 })
