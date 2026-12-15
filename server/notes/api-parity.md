@@ -44,6 +44,7 @@ Shape column: **same** = checked to match, **differs** = checked and different, 
 | Reader | `/api/biometric/device`, `enabled`, `device/pair`, `unpair`, `open`, `device/commands/:cmdId` | same paths | — |
 | Fingerprint | `/api/biometric/members/:id/fingerprint[/confirm\|/cancel]`, `/api/biometric/staff/:id/…` | `/api/members/:id/fingerprint[…]`, `/api/staff/:id/fingerprint[…]` | — |
 | Check-ins | `GET /api/biometric/checkins`, `GET /api/biometric/members/:id/visits` | `GET /api/attendance`, `GET /api/members/:id/visits` | — |
+| Attendance insights | `GET /api/attendance`, `/api/attendance/second-visits`, `/api/attendance/door-alert` (`clients.view`, Max `biometric`) | same paths | same (no `memberNumber` on punches; second visits skip the plan entries-per-day check) |
 | WhatsApp chat | `GET /api/chat/threads`, `GET /api/chat/thread`, `POST /api/chat/send`, `POST /api/chat/send-template`, `GET /api/chat/unread` | `GET /api/whatsapp/conversations`, `GET/POST /api/whatsapp/conversations/:memberId/messages`, `POST …/seen`, `GET /api/whatsapp/unread-count` | — |
 | WhatsApp log | `GET /api/whatsapp/summary`, `logs` | same paths | — |
 | WhatsApp settings | `GET/POST /api/settings`, `POST /api/upload/whatsapp-header` | `GET/PUT /api/whatsapp/credentials`, `POST /api/whatsapp/header-image` | — |

@@ -3,8 +3,9 @@ import React, { useEffect, useState } from 'react'
 import { Pressable, TextStyle, View, ViewStyle } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import { format } from 'date-fns'
+import DateTimePickerModal from 'react-native-modal-datetime-picker'
 import Toast from 'react-native-toast-message'
-import { Trash2 } from 'lucide-react-native'
+import { Calendar, Trash2 } from 'lucide-react-native'
 import { useAppTheme } from '@/theme/context'
 import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
@@ -52,7 +53,9 @@ const initialSplits = (payment: EditablePayment): PaymentSplit[] => {
 const EditPaymentModal = ({ visible, onClose, clientId, payment, canEdit, canDelete, onSaved }: Props) => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
   const [amount, setAmount] = useState('')
-  const [splits, setSplits] = useState<PaymentSplit[]>([{ method: 'Cash', amount: 0 }])
+  const [splits, setSplits] = useState<PaymentSplit[]>([{ method: 'UPI', amount: 0 }])
+  const [paymentDate, setPaymentDate] = useState<Date | null>(null)
+  const [showDatePicker, setShowDatePicker] = useState(false)
   const [reason, setReason] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -61,6 +64,8 @@ const EditPaymentModal = ({ visible, onClose, clientId, payment, canEdit, canDel
     if (!visible || !payment) return
     setAmount(String(payment.amount ?? ''))
     setSplits(initialSplits(payment))
+    setPaymentDate(payment.date ? new Date(payment.date) : null)
+    setShowDatePicker(false)
     setReason('')
     setConfirmDelete(false)
   }, [visible, payment])
@@ -83,6 +88,7 @@ const EditPaymentModal = ({ visible, onClose, clientId, payment, canEdit, canDel
       amount: value,
       method: splitsMethod(splits),
       splits: splitsPayload(splits),
+      ...(paymentDate ? { date: paymentDate.toISOString() } : {}),
       reason: reason.trim(),
     })
     setSaving(false)
@@ -113,7 +119,34 @@ const EditPaymentModal = ({ visible, onClose, clientId, payment, canEdit, canDel
             <>
               <BottomSheetTextInput placeholder="Amount" keyboardType="number-pad" value={amount} onChangeText={setAmount} style={themed($input)} placeholderTextColor={colors.textDim} accessibilityLabel="Amount" />
               <PaymentMethodSplit total={Number(amount) || 0} splits={splits} onChange={setSplits} compact />
-              <View style={{ height: spacing.md }} />
+              <Pressable
+                onPress={() => setShowDatePicker(true)}
+                style={themed($paidDateRow)}
+                accessibilityRole="button"
+                accessibilityLabel="Payment date"
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Calendar size={14} color={colors.textDim} />
+                  <Text size="xs" style={{ color: colors.textDim }}>Paid on</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text size="xs" weight="medium" style={{ color: colors.text }}>
+                    {paymentDate ? format(paymentDate, 'dd MMM yyyy') : 'Today'}
+                  </Text>
+                  <Text size="xxs" style={{ color: colors.primary }}>Change</Text>
+                </View>
+              </Pressable>
+              <DateTimePickerModal
+                isVisible={showDatePicker}
+                mode="date"
+                maximumDate={new Date()}
+                date={paymentDate ?? new Date()}
+                onConfirm={(date) => {
+                  setPaymentDate(date)
+                  setShowDatePicker(false)
+                }}
+                onCancel={() => setShowDatePicker(false)}
+              />
             </>
           ) : null}
 
@@ -159,3 +192,12 @@ const $input: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
 })
 
 const $deleteRow: ViewStyle = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 16, paddingVertical: 4 }
+
+const $paidDateRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  marginTop: spacing.sm,
+  marginBottom: spacing.sm,
+  paddingVertical: spacing.xs,
+})

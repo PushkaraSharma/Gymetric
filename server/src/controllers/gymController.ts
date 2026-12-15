@@ -6,6 +6,7 @@ import { serializeGym } from '../db/serializers.js';
 import { findBranch } from '../db/queries.js';
 import { accessOf, can, forbid } from '../services/access.js';
 import { gymPlanOf } from '../services/plan.js';
+import { readerReady } from '../services/biometric.js';
 import { displayName } from './authController.js';
 import { seedDemoData, clearSeededData } from "../services/seedDemoDataService.js";
 import { invalidateClientCaches } from "../utils/cache.js";
@@ -44,7 +45,7 @@ export const getGymInfo = async (request: any, reply: any) => {
             return reply.status(404).send({ success: false, error: 'Gym not found' });
         }
         const access = accessOf(request);
-        const settings = await settingsOf(gymId);
+        const [settings, reader] = await Promise.all([settingsOf(gymId), readerReady(gymId)]);
         const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
         const viewerName = user ? await displayName(user, gymInfo) : gymInfo.ownerName;
         const viewer = {
@@ -65,6 +66,8 @@ export const getGymInfo = async (request: any, reply: any) => {
                 whatsappOn: settings.whatsappOn,
                 whatsappSend: settings.whatsappSend,
                 requireClientPhone: settings.requireClientPhone,
+                // Entrance reader on, paired and heard from. Until then the app offers setup instead of door numbers.
+                readerReady: reader,
                 // viewerRole/viewerName kept for app builds released before `viewer`.
                 viewerRole: access?.roleKey === 'owner' ? 'admin' : access?.roleKey ?? 'admin',
                 viewerName,

@@ -31,6 +31,7 @@ import EditPaymentModal from './EditPaymentModal'
 import { PaymentDetailSheet } from '@/components/payments/PaymentDetailSheet'
 import { tonalColors } from '@/components/Button'
 import { FingerprintCard } from '@/components/biometric/FingerprintCard'
+import { VisitCalendar } from '@/components/biometric/VisitCalendar'
 import { formatPhone } from '@/utils/Helper'
 import { membershipStatusTheme } from '@/utils/membershipStatusTheme'
 import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
@@ -79,7 +80,7 @@ const ClientDetails = ({ route }: any) => {
     const openCollectOnLoad = useRef(!!route?.params?.openCollect)
     const [showImagePreview, setShowImagePreview] = useState(false)
     const [activity, setActivity] = useState<any[]>([])
-    const [activeTab, setActiveTab] = useState<'Payments' | 'Activity' | 'History'>('Payments')
+    const [activeTab, setActiveTab] = useState<'Payments' | 'Visits' | 'Activity'>('Payments')
     const [activityGroup, setActivityGroup] = useState<ActivityGroup>('All')
     const [editingPayment, setEditingPayment] = useState<any>(null)
     const [viewingPaymentId, setViewingPaymentId] = useState<string | null>(null)
@@ -173,7 +174,7 @@ const ClientDetails = ({ route }: any) => {
         setShowPause(false)
         if (!memb) return
         const res = await api.resumeMembership({ membershipId: memb._id })
-        if (res.kind === 'ok') { Toast.show({ type: 'success', text1: 'Membership resumed' }); clientInfo() }
+        if (res.kind === 'ok') { Toast.show({ type: 'success', text1: 'Membership unfrozen' }); clientInfo() }
     }
 
     const displayMembership = client?.activeMembership || client?.upcomingMembership
@@ -199,13 +200,6 @@ const ClientDetails = ({ route }: any) => {
         if (!client?.paymentHistory?.length) return 0
         return client.paymentHistory.reduce((sum: number, p: any) => sum + (p.amount || 0), 0)
     }, [client?.paymentHistory])
-
-    const pastMemberships = useMemo(() =>
-        client?.membershipHistory?.filter((m: any) =>
-            m._id !== client?.activeMembership?._id && m._id !== client?.upcomingMembership?._id
-        ) || [],
-        [client]
-    )
 
     const sortedPayments = useMemo(() =>
         client?.paymentHistory?.slice().sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()) || [],
@@ -264,6 +258,7 @@ const ClientDetails = ({ route }: any) => {
     const planEnd = displayMembership?.endDate ? startOfDay(parseISO(displayMembership.endDate)) : null
     const ended = !!planEnd && today > planEnd
     const canCollect = client?.role === 'primary' && (client?.balance ?? 0) > 0 && can('clients.collect')
+    const canUnfreeze = isPaused && can('clients.freeze')
     const canEditPlan = can('clients.edit') && canEdit
 
     // Status from the plan's own dates, so it never says Active on a plan that has ended.
@@ -289,7 +284,6 @@ const ClientDetails = ({ route }: any) => {
         ...(canUpgrade ? [{ key: 'upgrade', label: 'Upgrade plan', Icon: TrendingUp, onPress: () => navigate('Upgrade Membership', { clientId: client?._id }) }] : []),
         ...(can('clients.freeze') && !ended && (client?.membershipStatus === 'active' || client?.membershipStatus === 'trial')
             ? [{ key: 'pause', label: 'Pause membership', Icon: Pause, onPress: () => setShowPause(true) }] : []),
-        ...(can('clients.freeze') && isPaused ? [{ key: 'resume', label: 'Resume membership', Icon: Play, onPress: () => setShowPause(true) }] : []),
     ]
 
     if (isLoading) {
@@ -356,9 +350,9 @@ const ClientDetails = ({ route }: any) => {
 
             <CustomModal
                 visible={showPause}
-                title={`${isPaused ? "Resume" : "Pause"} Membership`}
-                message={`Are you sure you want to ${isPaused ? "resume" : "pause"} ${client?.name}'s membership?`}
-                confirmText={loader ? `${isPaused ? "Pausing..." : "Resuming..."}` : isPaused ? "Resume" : "Pause"}
+                title={`${isPaused ? "Unfreeze" : "Pause"} membership`}
+                message={`Are you sure you want to ${isPaused ? "unfreeze" : "pause"} ${client?.name}'s membership?`}
+                confirmText={loader ? `${isPaused ? "Unfreezing..." : "Pausing..."}` : isPaused ? "Unfreeze" : "Pause"}
                 cancelText="Cancel"
                 onConfirm={isPaused ? handleResume : handlePause}
                 onCancel={() => setShowPause(false)}
@@ -456,16 +450,31 @@ const ClientDetails = ({ route }: any) => {
                     </View>
                 </View>
 
-                {/* One main action, picked by what the client needs */}
-                {canCollect || can('clients.renew') ? (
+                {/* One main action, picked by what the client needs. Frozen plans unfreeze first. */}
+                {canUnfreeze || canCollect || can('clients.renew') ? (
                     <View style={{ paddingHorizontal: spacing.md, flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-                        {canCollect ? (
+                        {canUnfreeze ? (
+                            <Pressable style={[themed($primaryBtn), { flex: 1 }]} onPress={() => setShowPause(true)} accessibilityRole="button">
+                                <Play size={18} color={colors.white} />
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: colors.white, flexShrink: 1 }}>Unfreeze</Text>
+                            </Pressable>
+                        ) : canCollect ? (
                             <Pressable style={[themed($primaryBtn), { flex: 1 }]} onPress={() => setShowCollectModal(true)} accessibilityRole="button">
                                 <Wallet size={18} color={colors.white} />
                                 <Text weight="semiBold" numberOfLines={1} style={{ color: colors.white, flexShrink: 1 }}>Collect {rupees(client?.balance ?? 0)}</Text>
                             </Pressable>
                         ) : null}
-                        {can('clients.renew') ? (
+                        {canUnfreeze && canCollect ? (
+                            <Pressable
+                                style={[themed($tonalBtn), { flex: 1, backgroundColor: tonal.background }]}
+                                onPress={() => setShowCollectModal(true)}
+                                accessibilityRole="button"
+                            >
+                                <Wallet size={18} color={tonal.text} />
+                                <Text weight="semiBold" numberOfLines={1} style={{ color: tonal.text, flexShrink: 1 }}>Collect {rupees(client?.balance ?? 0)}</Text>
+                            </Pressable>
+                        ) : null}
+                        {!canUnfreeze && can('clients.renew') ? (
                             <Pressable
                                 style={[themed(canCollect ? $tonalBtn : $primaryBtn), { flex: 1, backgroundColor: canCollect ? tonal.background : colors.primary }]}
                                 onPress={renew}
@@ -509,7 +518,7 @@ const ClientDetails = ({ route }: any) => {
                                 <View style={[themed($progressFill), { width: `${(membershipDays.progress || 0) * 100}%`, backgroundColor: barColor }]} />
                             </View>
                             {isPaused ? (
-                                <Text size="xxs" style={{ color: colors.primary, marginTop: spacing.xs }}>Paused — the end date moves out when it resumes</Text>
+                                <Text size="xxs" style={{ color: colors.primary, marginTop: spacing.xs }}>Paused — the end date moves out when you unfreeze</Text>
                             ) : null}
                             {client?.activeMembership && client?.upcomingMembership ? (
                                 <View style={themed($upNext)}>
@@ -548,7 +557,7 @@ const ClientDetails = ({ route }: any) => {
 
                 {/* Tabs */}
                 <View style={themed($tabBar)} accessibilityRole="tablist">
-                    {([['Payments', sortedPayments.length], ['Activity', activity.length], ['History', pastMemberships.length]] as const).map(([tab, count]) => {
+                    {([['Payments', sortedPayments.length], ...(has('biometric') ? [['Visits', client?.visits ?? 0] as const] : []), ['Activity', activity.length]] as const).map(([tab, count]) => {
                         const on = activeTab === tab
                         return (
                             <Pressable key={tab} onPress={() => setActiveTab(tab)} style={[themed($tabBtn), on && { borderBottomColor: colors.primary }]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
@@ -670,29 +679,9 @@ const ClientDetails = ({ route }: any) => {
                         </>
                     )}
 
-                    {activeTab === 'History' && (
-                        <>
-                            {pastMemberships.length ? <View style={themed($listCard)}>{pastMemberships.map((h: any, i: number) => (
-                                <View key={i} style={[themed($listRow), i > 0 && themed($listRowDivider)]}>
-                                    <View style={[themed($rowIcon), { backgroundColor: colors.surface }]}>
-                                        <Calendar size={16} color={colors.textDim} />
-                                    </View>
-                                    <View style={{ flex: 1, marginLeft: spacing.sm }}>
-                                        <Text weight="medium" size="xs">{h.planName}</Text>
-                                        <Text size="xxs" style={{ color: colors.textDim }}>
-                                            {formatDate(h.startDate, 'dd MMM yyyy')} – {formatDate(h.endDate, 'dd MMM yyyy')}
-                                        </Text>
-                                    </View>
-                                    <View style={{ alignItems: 'flex-end' }}>
-                                        <Text size="xxs" style={{ textTransform: 'capitalize', color: colors.textDim }}>{h.status}</Text>
-                                        <Text weight="medium" size="sm">{rupees(h.totalAmount)}</Text>
-                                    </View>
-                                </View>
-                            ))}</View> : (
-                                <NoDataFound title="No History" msg="No past memberships found" />
-                            )}
-                        </>
-                    )}
+                    {activeTab === 'Visits' && has('biometric') && client?._id ? (
+                        <VisitCalendar id={client._id} />
+                    ) : null}
                 </View>
             </ScrollView>
 

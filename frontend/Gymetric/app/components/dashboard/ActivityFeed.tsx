@@ -53,7 +53,7 @@ export function ActivityFeed({ activities }: ActivityFeedProps) {
 
   return (
     <View style={[themed($listCard), $list]}>
-      {activities.map((activity, index) => (
+      {activities.slice(0, 8).map((activity, index) => (
         <ActivityCard item={activity} key={activity._id || index} grouped showDivider={index > 0} />
       ))}
     </View>

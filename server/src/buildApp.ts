@@ -15,6 +15,7 @@ import { userRoutes } from './routes/user.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
 import { staffRoutes } from './routes/staff.js';
 import { biometricRoutes, iclockRoutes } from './routes/biometric.js';
+import { attendanceRoutes } from './routes/attendance.js';
 import { roleRoutes } from './routes/roles.js';
 import { chatRoutes } from './routes/chat.js';
 import { reportRoutes } from './routes/reports.js';
@@ -57,6 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(whatsappRoutes, { prefix: '/api/whatsapp' });
     await app.register(staffRoutes, { prefix: '/api/staff' });
     await app.register(biometricRoutes, { prefix: '/api/biometric' });
+    await app.register(attendanceRoutes, { prefix: '/api/attendance' });
     await app.register(iclockRoutes, { prefix: '/iclock' });
     await app.register(roleRoutes, { prefix: '/api/roles' });
     await app.register(chatRoutes, { prefix: '/api/chat' });

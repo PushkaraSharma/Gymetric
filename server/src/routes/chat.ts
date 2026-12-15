@@ -43,7 +43,7 @@ const lastInboundAt = async (gymId: string, target: Target) => {
     return row?.at ?? null;
 };
 
-const TEMPLATE_LABELS = { renewal: "Renewal reminder", expired: "Plan expired" } as const;
+const TEMPLATE_LABELS = { expired: "Plan expired" } as const;
 type ChatTemplate = keyof typeof TEMPLATE_LABELS;
 
 const templateParams = async (gymId: string, member: typeof members.$inferSelect) => {
@@ -55,12 +55,8 @@ const templateParams = async (gymId: string, member: typeof members.$inferSelect
     const result: Partial<Record<ChatTemplate, { params: (string | number)[] }>> = {};
     if (!latest) return { gymName: gym?.name ?? "Gym", templates: result };
     const gymName = gym?.name ?? "Gym";
-    if (latest.endDate >= today) {
-        const days = Math.floor((latest.endDate.getTime() - today.getTime()) / DAY_MS); // same count as the reminder job (dayjs diff)
-        result.renewal = {
-            params: [member.name, gymName, days, formatShortDate(latest.endDate)],
-        };
-    } else {
+    // Renewal reminders belong to the scheduled job — sending one from chat is an extra Meta charge.
+    if (latest.endDate < today) {
         result.expired = {
             params: [member.name, gymName, formatShortDate(latest.endDate)],
         };

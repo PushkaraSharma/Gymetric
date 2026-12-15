@@ -37,7 +37,7 @@ const UpgradeMembershipScreen = ({ route }: any) => {
   const [planId, setPlanId] = useState<string | null>(null)
   const [discount, setDiscount] = useState('')
   const [received, setReceived] = useState('')
-  const [method, setMethod] = useState('Cash')
+  const [method, setMethod] = useState('UPI')
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
 

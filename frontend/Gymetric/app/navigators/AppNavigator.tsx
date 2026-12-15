@@ -49,6 +49,7 @@ import StaffFormScreen from "@/screens/Setting/Staff/StaffFormScreen"
 import StaffProfileScreen from "@/screens/Setting/Staff/StaffProfileScreen"
 import EntranceScreen from "@/screens/Setting/EntranceScreen"
 import AttendanceScreen from "@/screens/Attendance/AttendanceScreen"
+import GateLogScreen from "@/screens/Attendance/GateLogScreen"
 import ReportsScreen from "@/screens/Reports/ReportsScreen"
 import ReportDetailScreen from "@/screens/Reports/ReportDetailScreen"
 import AccessControlScreen from "@/screens/Setting/Access/AccessControlScreen"
@@ -123,6 +124,7 @@ const AppStack = () => {
               <Stack.Screen name="WhatsApp Chat" component={ChatThreadScreen} />
               <Stack.Screen name="Revenue" component={Revenue} />
               <Stack.Screen name="Activity" component={Activity} />
+              <Stack.Screen name="GateLog" component={GateLogScreen} />
               <Stack.Screen name="Change Password" component={ChangePassword} />
               <Stack.Screen name="Receipt Settings" component={ReceiptSettingsScreen} />
               <Stack.Screen name="Push Notification Settings" component={PushNotificationSettings} />

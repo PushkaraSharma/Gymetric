@@ -15,7 +15,7 @@ import {
     utcStartOfMonth,
 } from "../utils/timeUtils.js";
 import { cache, getCacheKey } from "../utils/cache.js";
-import { can, forbid } from "../services/access.js";
+import { can, forbid, hasPlanFeature } from "../services/access.js";
 import { getNowIST } from "../utils/timeUtils.js";
 import { methodBreakdown } from "../services/paymentReceipt.js";
 
@@ -57,6 +57,12 @@ const forViewer = (request: FastifyRequest, data: Record<string, any>) => {
         delete out.totalOutstanding;
         delete out.clientsWithBalance;
         delete out.topBalanceClients;
+    }
+    // A gym that dropped from Max keeps its reader logging; only the views stop.
+    if (!hasPlanFeature(request, 'biometric')) {
+        delete out.checkedInToday;
+        delete out.uniqueVisitorsThisMonth;
+        delete out.recentEntries;
     }
     return out;
 };

@@ -1,19 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, View, ViewStyle } from 'react-native'
+import { FlatList, Pressable, View, ViewStyle, TextStyle } from 'react-native'
+import { Check, ChevronDown } from 'lucide-react-native'
 import { Screen } from '@/components/Screen'
 import { Header } from '@/components/Header'
 import { Text } from '@/components/Text'
+import { AppSheet } from '@/components/common/AppSheet'
 import { useAppTheme } from '@/theme/context'
 import { goBack, navigate } from '@/navigators/navigationUtilities'
 import { api } from '@/services/Api'
 import { ClientSearchBar } from '@/components/clients/ClientSearchBar'
-import { ClientFilterChips } from '@/components/clients/ClientFilterChips'
 import { Skeleton } from '@/components/Skeleton'
 import { spacing } from '@/theme/spacing'
 import { ThemedStyle } from '@/theme/types'
 import { formatDate } from 'date-fns'
 import { Ionicons } from '@expo/vector-icons'
 import { WHATSAPP_STATUS_CHIPS, WHATSAPP_TEMPLATE_CHIPS, whatsappStatusLabel, whatsappTemplateLabel } from '@/utils/whatsappLabels'
+
+type Chip = { id: string; label: string }
 
 export const WhatsAppMessages = () => {
   const { theme: { colors } } = useAppTheme()
@@ -22,6 +25,49 @@ export const WhatsAppMessages = () => {
       <Header title="WhatsApp Messages" showBack onBack={goBack} safeAreaTop backgroundColor={colors.background} />
       <MessageLog />
     </Screen>
+  )
+}
+
+const FilterPill = ({
+  title,
+  value,
+  options,
+  onSelect,
+}: {
+  title: string
+  value: string
+  options: Chip[]
+  onSelect: (id: string) => void
+}) => {
+  const { themed, theme: { colors, spacing } } = useAppTheme()
+  const [open, setOpen] = useState(false)
+  const selected = options.find((option) => option.id === value)
+
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} style={[themed($pill), { flex: 1 }]}>
+        <Text size="xs" weight="semiBold" numberOfLines={1} style={{ color: colors.primary, flex: 1 }}>
+          {selected?.label ?? title}
+        </Text>
+        <ChevronDown size={14} color={colors.primary} />
+      </Pressable>
+      <AppSheet visible={open} onClose={() => setOpen(false)}>
+        <Text weight="bold" size="lg" style={{ marginBottom: spacing.xs }} text={title} />
+        {options.map((option) => {
+          const active = option.id === value
+          return (
+            <Pressable
+              key={option.id}
+              onPress={() => { onSelect(option.id); setOpen(false) }}
+              style={themed($sheetRow)}
+            >
+              <Text weight={active ? 'semiBold' : 'normal'} style={{ flex: 1, color: active ? colors.primary : colors.text }} text={option.label} />
+              {active ? <Check size={18} color={colors.primary} /> : null}
+            </Pressable>
+          )
+        })}
+      </AppSheet>
+    </>
   )
 }
 
@@ -74,10 +120,10 @@ export const MessageLog = () => {
   const statusColor = (st: string) => {
     switch (st) {
       case 'delivered':
-      case 'read': return { bg: colors.successBackground, text: colors.success }
-      case 'failed': return { bg: colors.errorBackground, text: colors.error }
-      case 'skipped': return { bg: colors.surface, text: colors.textDim }
-      default: return { bg: colors.primaryBackground, text: colors.primary }
+      case 'read': return colors.success
+      case 'failed': return colors.error
+      case 'skipped': return colors.textDim
+      default: return colors.primary
     }
   }
 
@@ -101,7 +147,6 @@ export const MessageLog = () => {
     run()
   }, [loadLogs])
 
-  // Stats, search and filters scroll with the list, so the messages get the whole screen.
   const header = (
     <View>
       {summary ? (
@@ -129,11 +174,9 @@ export const MessageLog = () => {
       )}
 
       <ClientSearchBar value={search} onChangeText={setSearch} placeholder="Search client or phone" />
-      <View style={{ marginBottom: spacing.xs }}>
-        <ClientFilterChips filters={WHATSAPP_TEMPLATE_CHIPS} selected={template} onSelect={setTemplate} />
-      </View>
-      <View style={{ marginBottom: spacing.sm }}>
-        <ClientFilterChips filters={WHATSAPP_STATUS_CHIPS} selected={status} onSelect={setStatus} />
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm }}>
+        <FilterPill title="Type" value={template} options={WHATSAPP_TEMPLATE_CHIPS} onSelect={setTemplate} />
+        <FilterPill title="Status" value={status} options={WHATSAPP_STATUS_CHIPS} onSelect={setStatus} />
       </View>
     </View>
   )
@@ -157,9 +200,9 @@ export const MessageLog = () => {
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
           initialLoading ? (
-            <View>
+            <View style={themed($listCard)}>
               {[1, 2, 3, 4].map((i) => (
-                <Skeleton key={i} width="100%" height={64} borderRadius={14} style={{ marginBottom: 8 }} />
+                <Skeleton key={i} width="100%" height={56} borderRadius={0} style={{ marginBottom: 0 }} />
               ))}
             </View>
           ) : (
@@ -170,32 +213,37 @@ export const MessageLog = () => {
               </Text>
               <Text size="sm" style={{ color: colors.textDim, marginTop: 4, textAlign: 'center' }}>
                 {hasFilters
-                  ? 'Try a different status, template, or search.'
+                  ? 'Try a different type, status, or search.'
                   : 'Automated WhatsApp sends will show up here.'}
               </Text>
             </View>
           )
         }
-        renderItem={({ item }) => {
-          const st = statusColor(item.status)
+        renderItem={({ item, index }) => {
+          const first = index === 0
+          const last = index === items.length - 1
           return (
-            <Pressable
-              style={themed($row)}
-              onPress={() => item.client?._id && navigate('Client Profile', { data: { _id: item.client._id } })}
-            >
-              <View style={{ flex: 1 }}>
-                <Text weight="semiBold" size="sm" numberOfLines={1}>{item.client?.name || 'Unknown client'}</Text>
-                <Text size="xxs" style={{ color: colors.textDim, marginTop: 2 }}>
-                  {whatsappTemplateLabel(item.template)} · {item.sentAt ? formatDate(item.sentAt, 'dd MMM · hh:mm a') : ''}
-                </Text>
-                {item.status === 'failed' && item.errorMessage ? (
-                  <Text size="xxs" style={{ color: colors.error, marginTop: 2 }} numberOfLines={2}>{item.errorMessage}</Text>
-                ) : null}
-              </View>
-              <View style={[themed($badge), { backgroundColor: st.bg }]}>
-                <Text size="xxs" weight="semiBold" style={{ color: st.text }}>{whatsappStatusLabel(item.status)}</Text>
-              </View>
-            </Pressable>
+            <View style={{
+              backgroundColor: colors.surface, borderColor: colors.border, borderLeftWidth: 1, borderRightWidth: 1, overflow: 'hidden',
+              ...(first && { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 }),
+              ...(last && { borderBottomWidth: 1, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 }),
+            }}>
+              <Pressable
+                style={[themed($row), !first && themed($rowDivider)]}
+                onPress={() => item.client?._id && navigate('Client Profile', { data: { _id: item.client._id } })}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={themed($title)} numberOfLines={1} text={item.client?.name || 'Unknown client'} />
+                  <Text style={themed($desc)} numberOfLines={1}>
+                    {whatsappTemplateLabel(item.template)} · {item.sentAt ? formatDate(item.sentAt, 'dd MMM · hh:mm a') : ''}
+                  </Text>
+                  {item.status === 'failed' && item.errorMessage ? (
+                    <Text size="xxs" style={{ color: colors.error, marginTop: 2 }} numberOfLines={2} text={item.errorMessage} />
+                  ) : null}
+                </View>
+                <Text style={[themed($status), { color: statusColor(item.status) }]} text={whatsappStatusLabel(item.status)} />
+              </Pressable>
+            </View>
           )
         }}
       />
@@ -216,21 +264,64 @@ const $statsCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   marginTop: spacing.sm,
 })
 
+const $listCard: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.surface,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: colors.border,
+  overflow: 'hidden',
+})
+
+const $pill: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 4,
+  paddingVertical: 8,
+  paddingHorizontal: spacing.sm,
+  borderRadius: 14,
+  backgroundColor: colors.surface,
+  borderWidth: 1,
+  borderColor: colors.border,
+})
+
+const $sheetRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  flexDirection: 'row',
+  alignItems: 'center',
+  paddingVertical: 12,
+  borderBottomWidth: 1,
+  borderBottomColor: colors.border,
+})
+
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: 'row',
   alignItems: 'center',
-  backgroundColor: colors.surface,
-  borderRadius: 14,
+  backgroundColor: 'transparent',
   paddingHorizontal: spacing.md,
   paddingVertical: spacing.sm,
-  marginBottom: 8,
-  borderWidth: 1,
-  borderColor: colors.border,
   gap: 10,
 })
 
-const $badge: ThemedStyle<ViewStyle> = () => ({
-  paddingHorizontal: 8,
-  paddingVertical: 4,
-  borderRadius: 8,
+const $rowDivider: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderTopWidth: 1,
+  borderTopColor: colors.border,
+})
+
+const $title: ThemedStyle<TextStyle> = ({ colors, typography }) => ({
+  fontWeight: typography.semiBold,
+  fontSize: 14,
+  lineHeight: 19,
+  color: colors.text,
+})
+
+const $desc: ThemedStyle<TextStyle> = ({ colors }) => ({
+  fontSize: 12,
+  lineHeight: 16,
+  color: colors.textDim,
+  marginTop: 2,
+})
+
+const $status: ThemedStyle<TextStyle> = ({ typography }) => ({
+  fontSize: 11,
+  lineHeight: 16,
+  fontWeight: typography.semiBold,
 })

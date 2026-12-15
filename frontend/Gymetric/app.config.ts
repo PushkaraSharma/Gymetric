@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     name: "GymKarta",
     slug: "Gymetric",
     scheme: "gymkarta",
-    version: "2.2.0",
+    version: "2.3.0",
     orientation: "portrait",
     userInterfaceStyle: "automatic",
     icon: "./assets/images/app-icon.png",
@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         package: "com.indieroots.gymetric",
         allowBackup: false,
         googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
-        versionCode: 7,
+        versionCode: 8,
     },
     ios: {
         buildNumber: '1',
@@ -43,6 +43,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     plugins: [
         "@react-native-community/datetimepicker",
         "expo-font",
+        "expo-image",
         [
             "expo-splash-screen",
             {

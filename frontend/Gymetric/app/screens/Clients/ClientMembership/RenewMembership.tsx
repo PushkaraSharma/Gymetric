@@ -39,7 +39,7 @@ const RenewMembership = ({ route }: any) => {
     const gymInfo = useAppSelector(selectGymInfo);
 
     const [datePicker, setDatePicker] = useState<boolean>(false);
-    const [form, setForm] = useState<ClientOnBoardingType>({ primaryDetails: { id: client?._id, name: client?.name, phoneNumber: client?.phoneNumber, gender: client?.gender }, amount: 0, amountReceived: 0, method: 'Cash', startDate: newStartDate, dependents: [] });
+    const [form, setForm] = useState<ClientOnBoardingType>({ primaryDetails: { id: client?._id, name: client?.name, phoneNumber: client?.phoneNumber, gender: client?.gender }, amount: 0, amountReceived: 0, method: 'UPI', startDate: newStartDate, dependents: [] });
     const Steps = ["Membership", "Payment"] as STEPS[];
     const [currentStep, setCurrentStep] = useState<STEPS>("Membership");
     const [noActivePlans, setNoActivePlans] = useState(false);
@@ -138,7 +138,7 @@ const RenewMembership = ({ route }: any) => {
         dispatch(setLoading({ loading: true }));
         const splits = splitsPayload(form.splits ?? []);
         const method = splitsMethod(form.splits?.length ? form.splits : [{ method: form.method, amount: 0 }]);
-        const body = { ...form, method, splits, id: form.primaryDetails?.id, startDate: format(form.startDate, 'yyyy-MM-dd'), planId: selectedMembership?.[0]?._id };
+        const body = { ...form, method, splits, id: form.primaryDetails?.id, startDate: format(form.startDate, 'yyyy-MM-dd'), paymentDate: form.paymentDate ? form.paymentDate.toISOString() : undefined, planId: selectedMembership?.[0]?._id };
         const response = await api.renewMembership(body);
         dispatch(setLoading({ loading: false }));
         if (response.kind == 'ok') {

@@ -1,5 +1,5 @@
 import { networkInterfaces } from "node:os";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { db } from "../db/client.js";
 import {
@@ -20,6 +20,8 @@ import type { Permission } from "../utils/permissions.js";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const retryAfterMs = 2 * 60 * 1000;
+// Commands per reader response. A long offline period leaves many pending commands; the reader polls often, so it catches up in batches.
+const commandBatchSize = 50;
 const repeatWindowMs = 4 * 60 * 60 * 1000;
 const onlineWindowMs = 90 * 1000;
 
@@ -88,6 +90,17 @@ async function activeDevice(branchId: string) {
     const [device] = await db.select().from(biometricDevices)
         .where(and(eq(biometricDevices.branchId, branchId), eq(biometricDevices.isActive, true))).limit(1);
     return device ?? null;
+}
+
+/**
+ * The reader counts as set up once it is switched on, paired, and has reached this server at least once since pairing.
+ * The server can't ping a reader behind the gym's router; the reader calling in is the proof the connection works.
+ */
+export async function readerReady(branchId: string) {
+    const [branch] = await db.select({ enabled: branches.attendanceEnabled }).from(branches).where(eq(branches.id, branchId)).limit(1);
+    if (!branch?.enabled) return false;
+    const device = await activeDevice(branchId);
+    return device?.lastHeartbeatAt != null;
 }
 
 async function deviceBySerial(serial: string | undefined) {
@@ -200,7 +213,49 @@ async function ensurePin(deviceId: string, subject: Subject) {
     return pin;
 }
 
+// Sweep commands carry only the PIN, so one pending copy is enough. Block and
+// restore commands carry template data and are never deduplicated or expired.
+const sweepCommandTypes = ["ENABLE_USER"] as const;
+const staleSweepMs = 24 * 60 * 60 * 1000;
+
+async function pendingSweepCommand(deviceId: string, type: string, pin: number) {
+    if (!(sweepCommandTypes as readonly string[]).includes(type)) return null;
+    const [row] = await db.select({ cmdId: deviceCommands.cmdId }).from(deviceCommands).where(and(
+        eq(deviceCommands.deviceId, deviceId),
+        eq(deviceCommands.type, type),
+        eq(deviceCommands.pin, pin),
+        eq(deviceCommands.status, "pending"),
+    )).limit(1);
+    return row?.cmdId ?? null;
+}
+
+/**
+ * Drops sweep commands that stayed pending for a day, so a reader that was off
+ * does not get a backlog on reconnect. The next door sweep queues what is current.
+ */
+export async function expireStaleCommands() {
+    const rows = await db.update(deviceCommands).set({ status: "expired" }).where(and(
+        eq(deviceCommands.status, "pending"),
+        inArray(deviceCommands.type, [...sweepCommandTypes]),
+        lt(deviceCommands.createdAt, new Date(Date.now() - staleSweepMs)),
+    )).returning({ id: deviceCommands.id });
+    return rows.length;
+}
+
+const commandRetentionMs = 30 * 24 * 60 * 60 * 1000;
+
+/** Deletes finished reader commands older than 30 days so the table and its indexes stop growing. */
+export async function purgeOldCommands() {
+    const cutoff = new Date(Date.now() - commandRetentionMs);
+    const rows = await db.delete(deviceCommands)
+        .where(and(ne(deviceCommands.status, "pending"), lt(deviceCommands.createdAt, cutoff)))
+        .returning({ id: deviceCommands.id });
+    return rows.length;
+}
+
 async function enqueueLine(deviceId: string, type: string, pin: number, line: string) {
+    const existing = await pendingSweepCommand(deviceId, type, pin);
+    if (existing !== null) return existing;
     const [bumped] = await db.update(biometricDevices).set({ lastCommandId: sql`${biometricDevices.lastCommandId} + 1` })
         .where(eq(biometricDevices.id, deviceId)).returning({ cmdId: biometricDevices.lastCommandId });
     const cmdId = bumped?.cmdId ?? 1;
@@ -209,6 +264,8 @@ async function enqueueLine(deviceId: string, type: string, pin: number, line: st
 }
 
 async function enqueue(deviceId: string, type: "CREATE_USER" | "ENABLE_USER" | "ENROLL_FP" | "OPEN_DOOR" | "DELETE_USER" | "CANCEL_ENROLL", pin: number, name: string) {
+    const existing = await pendingSweepCommand(deviceId, type, pin);
+    if (existing !== null) return existing;
     const [bumped] = await db.update(biometricDevices).set({ lastCommandId: sql`${biometricDevices.lastCommandId} + 1` })
         .where(eq(biometricDevices.id, deviceId)).returning({ cmdId: biometricDevices.lastCommandId });
     const cmdId = bumped?.cmdId ?? 1;
@@ -239,6 +296,7 @@ async function startEnroll(branchId: string, subject: Subject) {
     if (!branch?.attendanceEnabled) return { error: "Turn the entrance reader on in Settings." };
     const device = await activeDevice(branchId);
     if (!device) return { error: "Pair the entrance reader first." };
+    if (!device.lastHeartbeatAt) return { error: "The entrance reader is not connected yet. Finish setup in Settings → Entrance reader." };
     let name: string;
     if (subject.kind === "member") {
         const [member] = await db.select().from(members).where(and(eq(members.id, subject.id), eq(members.branchId, branchId))).limit(1);
@@ -327,6 +385,56 @@ export async function deleteMemberFromDevice(memberId: string) {
     await db.update(fingerprintTemplates).set({ onDevice: false }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
 }
 
+export async function deleteStaffFromDevice(staffId: string) {
+    const [person] = await db.select().from(staff).where(eq(staff.id, staffId)).limit(1);
+    if (!person) return;
+    const device = await activeDevice(person.branchId);
+    if (!device) return;
+    const [enrollment] = await db.select().from(deviceEnrollments)
+        .where(and(eq(deviceEnrollments.deviceId, device.id), eq(deviceEnrollments.staffId, staffId))).limit(1);
+    if (!enrollment) return;
+    await enqueue(device.id, "DELETE_USER", enrollment.pin, person.name);
+    await db.update(fingerprintTemplates).set({ onDevice: false }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+}
+
+/** Put an enrolled staff fingerprint back on the reader after inactive -> active. */
+export async function restoreStaffOnDevice(staffId: string) {
+    const [person] = await db.select().from(staff).where(eq(staff.id, staffId)).limit(1);
+    if (!person || !person.active) return;
+    if (!(await readerOn(person.branchId))) return;
+    const device = await activeDevice(person.branchId);
+    if (!device) return;
+    const [enrollment] = await db.select().from(deviceEnrollments)
+        .where(and(eq(deviceEnrollments.deviceId, device.id), eq(deviceEnrollments.staffId, staffId))).limit(1);
+    if (!enrollment || enrollment.fingerprintStatus !== "enrolled") return;
+    const fingers = await db.select().from(fingerprintTemplates).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+    await enqueue(device.id, "CREATE_USER", enrollment.pin, person.name);
+    await enqueue(device.id, "ENABLE_USER", enrollment.pin, person.name);
+    for (const finger of fingers) {
+        await enqueueLine(device.id, "RESTORE_FINGER", enrollment.pin, `DATA UPDATE FINGERTMP PIN=${enrollment.pin}\tFID=${finger.fid}\tSize=${finger.size}\tValid=1\tTMP=${finger.template}`);
+    }
+    if (fingers.length > 0) {
+        await db.update(fingerprintTemplates).set({ onDevice: true }).where(eq(fingerprintTemplates.enrollmentId, enrollment.id));
+    }
+}
+
+// Full re-sync of every enrolled member's door state on every paired reader (the daily job).
+export async function syncAllDoors() {
+    const rows = await db.select({ memberId: deviceEnrollments.memberId })
+        .from(deviceEnrollments)
+        .innerJoin(biometricDevices, eq(biometricDevices.id, deviceEnrollments.deviceId))
+        .innerJoin(branches, eq(branches.id, biometricDevices.branchId))
+        .where(and(eq(biometricDevices.isActive, true), eq(branches.attendanceEnabled, true), isNotNull(deviceEnrollments.memberId)));
+    const ids = [...new Set(rows.map((row) => row.memberId as string))];
+    for (const memberId of ids) {
+        try {
+            await syncMemberDoor(memberId);
+        } catch (error) {
+            console.error("Door sync failed for member", memberId, error);
+        }
+    }
+}
+
 async function touch(deviceId: string) {
     await db.update(biometricDevices).set({ lastHeartbeatAt: new Date() }).where(eq(biometricDevices.id, deviceId));
 }
@@ -350,13 +458,19 @@ export async function pullCommands(serial: string | undefined) {
     await touch(device.id);
     if (!(await readerOn(device.branchId))) return "OK";
     const due = new Date(Date.now() - retryAfterMs);
-    const waiting = await db.select().from(deviceCommands).where(and(
+    const ready = and(
         eq(deviceCommands.deviceId, device.id),
         sql`(${deviceCommands.status} = 'pending' or (${deviceCommands.status} = 'sent' and ${deviceCommands.sentAt} < ${due}))`,
-    )).orderBy(asc(deviceCommands.cmdId));
-    if (waiting.length === 0) return "OK";
-    const cancel = waiting.filter((row) => row.type === "CANCEL_ENROLL");
-    const outbound = cancel.length > 0 ? cancel : waiting;
+    );
+    // A cancel goes out first so a registration window closes promptly. Everything else
+    // goes in batches; the reader polls again and receives the next batch.
+    const cancel = await db.select().from(deviceCommands)
+        .where(and(ready, eq(deviceCommands.type, "CANCEL_ENROLL")))
+        .orderBy(asc(deviceCommands.cmdId)).limit(commandBatchSize);
+    const outbound = cancel.length > 0
+        ? cancel
+        : await db.select().from(deviceCommands).where(ready).orderBy(asc(deviceCommands.cmdId)).limit(commandBatchSize);
+    if (outbound.length === 0) return "OK";
     await db.update(deviceCommands).set({ status: "sent", sentAt: new Date() }).where(inArray(deviceCommands.id, outbound.map((row) => row.id)));
     return outbound.map((row) => row.payload).join("\n");
 }
@@ -528,7 +642,8 @@ export const pairDevice = async (request: FastifyRequest, reply: FastifyReply) =
     if (taken && taken.branchId !== gymId) return deny(reply, 409, "That reader is already paired to another gym.");
     await db.update(biometricDevices).set({ isActive: false }).where(eq(biometricDevices.branchId, gymId));
     if (taken) {
-        await db.update(biometricDevices).set({ isActive: true, branchId: gymId }).where(eq(biometricDevices.id, taken.id));
+        // Fresh pairing: the reader has to call in again before it counts as connected.
+        await db.update(biometricDevices).set({ isActive: true, branchId: gymId, lastHeartbeatAt: null }).where(eq(biometricDevices.id, taken.id));
     } else {
         await db.insert(biometricDevices).values({ branchId: gymId, serialNumber: serial, name: "Entrance", isActive: true });
     }
@@ -568,10 +683,14 @@ export const commandStatus = async (request: FastifyRequest, reply: FastifyReply
 export const listCheckins = async (request: FastifyRequest, reply: FastifyReply) => {
     const { gymId } = sessionOf(request);
     if (!can(request, "clients.view")) return deny(reply, 403, NO_ACCESS);
-    const date = (request.query as { date?: string }).date;
-    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : istDayIso(new Date());
-    const from = new Date(`${day}T00:00:00.000+05:30`);
-    const to = new Date(`${day}T23:59:59.999+05:30`);
+    const query = (request.query as { date?: string; from?: string; to?: string; page?: string; limit?: string }) ?? {};
+    const day = query.date && /^\d{4}-\d{2}-\d{2}$/.test(query.date) ? query.date : null;
+    const fromDay = query.from && /^\d{4}-\d{2}-\d{2}$/.test(query.from) ? query.from : day ?? istDayIso(new Date());
+    const toDay = query.to && /^\d{4}-\d{2}-\d{2}$/.test(query.to) ? query.to : day ?? fromDay;
+    const from = new Date(`${fromDay}T00:00:00.000+05:30`);
+    const to = new Date(`${toDay}T23:59:59.999+05:30`);
+    const page = Math.max(1, parseInt(query.page || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit || "20", 10) || 20));
     const rows = await db.select({
         id: attendance.id,
         punchedAt: attendance.punchedAt,
@@ -579,21 +698,30 @@ export const listCheckins = async (request: FastifyRequest, reply: FastifyReply)
         denyReason: attendance.denyReason,
         memberId: attendance.memberId,
         name: members.name,
+        profilePicture: members.profilePicture,
     }).from(attendance)
         .leftJoin(members, eq(members.id, attendance.memberId))
         .where(and(eq(attendance.branchId, gymId), gte(attendance.punchedAt, from), lte(attendance.punchedAt, to)))
         .orderBy(desc(attendance.punchedAt))
-        .limit(100);
+        .offset((page - 1) * limit)
+        .limit(limit + 1);
+    const hasMore = rows.length > limit;
+    const shown = hasMore ? rows.slice(0, limit) : rows;
     return reply.send({
         success: true,
-        data: rows.map((row) => ({
-            _id: row.id,
-            memberId: row.memberId,
-            name: row.name,
-            punchedAt: row.punchedAt,
-            status: row.status,
-            denyReason: row.denyReason,
-        })),
+        data: {
+            items: shown.map((row) => ({
+                _id: row.id,
+                memberId: row.memberId,
+                name: row.name,
+                profilePicture: row.profilePicture,
+                punchedAt: row.punchedAt,
+                status: row.status,
+                denyReason: row.denyReason,
+            })),
+            page,
+            hasMore,
+        },
     });
 };
 
@@ -623,13 +751,14 @@ export const memberVisits = async (request: FastifyRequest, reply: FastifyReply)
             .orderBy(desc(attendance.punchedAt)).limit(1),
     ]);
 
-    const days = new Map<string, { date: string; firstIn: Date; punches: number }>();
+    const days = new Map<string, { date: string; firstIn: Date; punches: number; punchTimes: Date[] }>();
     for (const row of rows) {
         if (row.status !== "granted") continue;
         const day = istDayIso(row.punchedAt);
         const entry = days.get(day);
-        if (entry) entry.punches += 1;
-        else days.set(day, { date: day, firstIn: row.punchedAt, punches: 1 });
+        // punchTimes lets the app list every entry of a tapped day (CoreWave's days[date].punches).
+        if (entry) { entry.punches += 1; entry.punchTimes.push(row.punchedAt); }
+        else days.set(day, { date: day, firstIn: row.punchedAt, punches: 1, punchTimes: [row.punchedAt] });
     }
     return reply.send({
         success: true,

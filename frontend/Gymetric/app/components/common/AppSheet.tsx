@@ -12,11 +12,13 @@ type Props = {
   /** Blocks tap-outside and swipe-down while something is saving. */
   dismissible?: boolean
   scrollable?: boolean
+  /** Caps dynamic height so long sheets scroll instead of covering the screen. */
+  maxHeight?: number
   contentStyle?: StyleProp<ViewStyle>
 }
 
 /** A bottom sheet driven by a `visible` flag, with the shared blurred backdrop. */
-export function AppSheet({ visible, onClose, children, dismissible = true, scrollable, contentStyle }: Props) {
+export function AppSheet({ visible, onClose, children, dismissible = true, scrollable, maxHeight, contentStyle }: Props) {
   const ref = useRef<BottomSheetModal>(null)
   const presented = useRef(false)
   const { theme: { colors, spacing } } = useAppTheme()
@@ -50,6 +52,7 @@ export function AppSheet({ visible, onClose, children, dismissible = true, scrol
     <BottomSheetModal
       ref={ref}
       enableDynamicSizing
+      maxDynamicContentSize={maxHeight}
       enablePanDownToClose={dismissible}
       onDismiss={handleDismiss}
       backdropComponent={backdrop}

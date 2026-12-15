@@ -1,7 +1,7 @@
 import { Linking, Platform, Pressable, ScrollView, Share, View, ViewStyle, TextStyle } from 'react-native'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import React, { useEffect, useRef, useState } from 'react'
-import { useRoute } from '@react-navigation/native'
+import { useNavigation, useRoute } from '@react-navigation/native'
 import DateTimePickerModal from 'react-native-modal-datetime-picker'
 import { ChevronDown, Clock, Plus, X } from 'lucide-react-native'
 import Toast from 'react-native-toast-message'
@@ -15,6 +15,7 @@ import { formatPhone } from '@/utils/Helper'
 import { RoleOption, RoleSheet, RoleSheetRef } from '@/components/staff/RoleSheet'
 import { useAppTheme } from '@/theme/context'
 import { goBack } from '@/navigators/navigationUtilities'
+import { useFeature } from '@/utils/permissions'
 import { api } from '@/services/Api'
 import { ThemedStyle } from '@/theme/types'
 import { formatClock, fromHHmm, toHHmm } from '@/utils/time'
@@ -39,6 +40,8 @@ export const shareInvite = async (invite?: { phone: string; message: string }) =
 const StaffFormScreen = () => {
   const { theme: { colors, spacing }, themed } = useAppTheme()
   const confirm = useConfirm()
+  const navigation = useNavigation<any>()
+  const hasReader = useFeature('biometric')
   const existing = useRoute<any>().params?.staff
   const [name, setName] = useState(existing?.name ?? '')
   const [phone, setPhone] = useState(displayPhone(existing?.phone))
@@ -110,11 +113,13 @@ const StaffFormScreen = () => {
     const send = await confirm({
       title: 'Staff added',
       message: `Send ${name.trim().split(' ')[0]} the app link so they can log in with ${formatPhone(phone)}?`,
-      confirmText: 'Send on WhatsApp',
+      confirmText: 'Send',
       cancelText: 'Later',
     })
     if (send) await shareInvite(response.data?.invite)
-    goBack()
+    const staffId = response.data?._id
+    if (staffId) navigation.replace('Staff Profile', { staffId, enrollFingerprint: hasReader })
+    else goBack()
   }
 
   return (

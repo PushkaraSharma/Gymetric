@@ -9,7 +9,7 @@ import { getISTMidnightToday, getNowIST, formatShortDate } from "../utils/timeUt
 import { sendWhatsAppTemplate } from "../services/Whatsapp.js";
 import { sendExpoPush } from "../services/pushNotificationService.js";
 import { invalidateClientCachesMany } from "../utils/cache.js";
-import { syncMembershipDoor } from "../services/biometric.js";
+import { expireStaleCommands, purgeOldCommands, syncAllDoors, syncMembershipDoor } from "../services/biometric.js";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -99,6 +99,15 @@ export const performExpiryChecks = async (request: FastifyRequest, reply: Fastif
 
         // STEP 3: PRUNE OLD ACTIVITY
         await db.delete(activities).where(lt(activities.date, dayjs().subtract(ACTIVITY_RETENTION_DAYS, 'day').toDate()));
+
+        // STEP 4: READER UPKEEP (stale/old commands, then a full door re-sync)
+        try {
+            await expireStaleCommands();
+            await purgeOldCommands();
+            await syncAllDoors();
+        } catch (error) {
+            console.error('Reader upkeep failed:', error);
+        }
 
         if (affectedGymIds.size > 0) {
             invalidateClientCachesMany(affectedGymIds);

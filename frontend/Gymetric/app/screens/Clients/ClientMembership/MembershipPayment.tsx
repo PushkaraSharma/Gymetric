@@ -1,17 +1,18 @@
 import { rupees } from '@/utils/money'
-import { TextInput, View, ViewStyle } from 'react-native'
+import { Pressable, TextInput, View, ViewStyle } from 'react-native'
 import { PaymentMethodSplit, splitsMethod } from '@/components/payments/PaymentMethodSplit'
 import { useAppTheme } from '@/theme/context'
 import { ThemedStyle } from '@/theme/types'
-import React, { FC, useEffect } from 'react'
+import React, { FC, useEffect, useState } from 'react'
 import { Text } from '@/components/Text'
 import { spacing } from '@/theme/spacing'
 import { ClientOnBoardingType, MembershipRenewType } from '@/utils/types'
 import { ClientSectionLabel } from '@/components/clients/ClientSectionLabel'
-import { Check, Wallet, AlertCircle } from 'lucide-react-native'
-import { formatDate } from 'date-fns'
+import { Check, Wallet, AlertCircle, Calendar } from 'lucide-react-native'
+import { formatDate, isToday } from 'date-fns'
 import { membershipEndDate } from '@/utils/membershipEnd'
 import { usePermission } from '@/utils/permissions'
+import DateTimePickerModal from 'react-native-modal-datetime-picker'
 
 type Props = {
     handleForm: (field: string, value: any) => void,
@@ -21,6 +22,7 @@ type Props = {
 
 const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) => {
     const { theme: { colors }, themed } = useAppTheme()
+    const [showPaidDatePicker, setShowPaidDatePicker] = useState(false)
 
     useEffect(() => {
         if (form.amount > 0 && form.amountReceived === undefined) {
@@ -53,7 +55,8 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
 
     const balanceDue = Math.max(0, (form.amount || 0) - (form.amountReceived || 0))
     const received = form.amountReceived ?? form.amount ?? 0
-    const splits = form.splits?.length ? form.splits : [{ method: form.method || 'Cash', amount: 0 }]
+    const splits = form.splits?.length ? form.splits : [{ method: form.method || 'UPI', amount: 0 }]
+    const paidDate = form.paymentDate && !isToday(form.paymentDate) ? form.paymentDate : null
     const startLabel = 'startDate' in form && form.startDate ? formatDate(form.startDate, 'dd MMM yyyy') : null
     // Shown before charging so the owner can check the term; starts today when no date was picked.
     const endDate = membershipEndDate(new Date(('startDate' in form && form.startDate) || Date.now()), selectedMembership)
@@ -161,6 +164,34 @@ const MembershipPayment: FC<Props> = ({ form, handleForm, selectedMembership }) 
                             handleForm('method', splitsMethod(next))
                         }}
                     />
+                    <Pressable
+                        onPress={() => setShowPaidDatePicker(true)}
+                        style={themed($paidDateRow)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Payment collected date"
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Calendar size={14} color={colors.textDim} />
+                            <Text size="xs" style={{ color: colors.textDim }}>Paid on</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text size="xs" weight={paidDate ? 'semiBold' : 'medium'} style={{ color: paidDate ? colors.primary : colors.textDim }}>
+                                {paidDate ? formatDate(paidDate, 'dd MMM yyyy') : 'Today'}
+                            </Text>
+                            <Text size="xxs" style={{ color: colors.primary }}>Change</Text>
+                        </View>
+                    </Pressable>
+                    <DateTimePickerModal
+                        isVisible={showPaidDatePicker}
+                        mode="date"
+                        maximumDate={new Date()}
+                        date={form.paymentDate ?? new Date()}
+                        onConfirm={(date) => {
+                            handleForm('paymentDate', isToday(date) ? undefined : date)
+                            setShowPaidDatePicker(false)
+                        }}
+                        onCancel={() => setShowPaidDatePicker(false)}
+                    />
                 </View>
             ) : null}
 
@@ -229,3 +260,12 @@ const $discountBox: ViewStyle = {
     paddingHorizontal: 12,
     height: 48,
 }
+
+const $paidDateRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 2,
+})
