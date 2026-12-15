@@ -122,6 +122,7 @@ export const serializeMember = (
         upcomingMembership?: unknown;
         membershipHistory?: unknown[];
         paymentHistory?: unknown[];
+        visits?: number;
     } = {},
 ) => compact({
     _id: m.id,
@@ -142,6 +143,7 @@ export const serializeMember = (
     upcomingMembership: extra.upcomingMembership === undefined ? m.upcomingMembershipId : extra.upcomingMembership,
     membershipHistory: extra.membershipHistory,
     paymentHistory: extra.paymentHistory,
+    visits: extra.visits,
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
 });

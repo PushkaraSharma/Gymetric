@@ -26,6 +26,12 @@ export const formatTimeOfDay = (value: string | Date) =>
 
 export const isoDay = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 
+/** Stamp a clock time onto a YYYY-MM-DD calendar day, in the device's local zone. */
+export const atDayTime = (dayIso: string, time: Date) => {
+  const [year, month, day] = dayIso.split('-').map(Number)
+  return new Date(year, month - 1, day, time.getHours(), time.getMinutes(), 0, 0)
+}
+
 export const isoMonth = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}`
 
 export const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

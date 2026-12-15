@@ -32,6 +32,7 @@ export type AppStackParamList = {
   "WhatsApp Chat": { memberId?: string | null; phone?: string; name?: string | null }
   Revenue: undefined
   Activity: undefined
+  GateLog: { period?: import("@/utils/periodRange").PeriodId } | undefined
   "Change Password": undefined
   "Receipt Settings": undefined
   "Push Notification Settings": undefined
@@ -41,11 +42,11 @@ export type AppStackParamList = {
   "Upgrade Membership": { clientId: string }
   "Membership Success": import("@/screens/Clients/MembershipSuccessScreen").MembershipSuccessParams
   Entrance: undefined
-  Attendance: undefined
+  Attendance: { focus?: "checkedIn" } | undefined
   Reports: undefined
   Staff: undefined
   "Staff Member": { staff?: any }
-  "Staff Profile": { staffId: string }
+  "Staff Profile": { staffId: string; enrollFingerprint?: boolean }
   "Access Control": undefined
   Role: { role?: any; catalog: any[] }
 }

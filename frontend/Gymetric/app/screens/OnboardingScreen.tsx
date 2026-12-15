@@ -1,8 +1,6 @@
 import React, { useRef, useState } from "react"
 import {
   FlatList,
-  Image,
-  ImageSourcePropType,
   Pressable,
   StyleSheet,
   View,
@@ -14,10 +12,12 @@ import Animated, {
   SharedValue,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { OnboardingScene, SceneKind } from "@/components/onboarding/OnboardingScenes"
 import { Text } from "@/components/Text"
 import { useAppTheme } from "@/theme/context"
 import { storage } from "@/utils/LocalStorage"
@@ -26,24 +26,26 @@ const ONBOARDING_BG = "#FFFFFF"
 const ONBOARDING_TITLE = "#0F172A"
 const ONBOARDING_BODY = "#4B5563"
 
-const slides: { key: string; image: ImageSourcePropType; title: string; body: string }[] = [
+const slides: { key: SceneKind; title: string; body: string }[] = [
   {
-    key: "management",
+    key: "clients",
     title: "Run your gym from your phone",
     body: "Clients, plans and payments in one place, instead of a register.",
-    image: require("../../assets/images/onboarding1.png"),
   },
   {
-    key: "memberships",
-    title: "Never miss a renewal",
-    body: "See who ends today, who has expired and who still owes you money.",
-    image: require("../../assets/images/onboarding2.png"),
+    key: "whatsapp",
+    title: "Reminders go out on WhatsApp",
+    body: "Renewal reminders and receipts reach your clients on WhatsApp by themselves. Their replies come back to you.",
   },
   {
-    key: "growth",
+    key: "entrance",
+    title: "Fingerprint at the door",
+    body: "Members walk in with a fingerprint on your gym's reader. No QR codes to pass around, no phone needed, and the door stays shut once a plan ends.",
+  },
+  {
+    key: "earnings",
     title: "Know what you earn",
     body: "Today's collection, this month's revenue and your best-selling plans at a glance.",
-    image: require("../../assets/images/onboarding3.png"),
   },
 ]
 
@@ -58,9 +60,13 @@ const Slide = ({
   imageHeight,
   titleColor,
   bodyColor,
+  active,
+  reduced,
 }: {
   item: (typeof slides)[number]
   index: number
+  active: boolean
+  reduced: boolean
   scrollX: SharedValue<number>
   width: number
   height: number
@@ -70,11 +76,10 @@ const Slide = ({
 }) => {
   const imageStyle = useAnimatedStyle(() => {
     const input = [(index - 1) * width, index * width, (index + 1) * width]
+    const drift = reduced ? 0 : width * 0.18
     return {
       opacity: interpolate(scrollX.value, input, [0.35, 1, 0.35], Extrapolation.CLAMP),
-      transform: [
-        { translateX: interpolate(scrollX.value, input, [width * 0.18, 0, -width * 0.18], Extrapolation.CLAMP) },
-      ],
+      transform: [{ translateX: interpolate(scrollX.value, input, [drift, 0, -drift], Extrapolation.CLAMP) }],
     }
   })
 
@@ -82,7 +87,7 @@ const Slide = ({
     const input = [(index - 1) * width, index * width, (index + 1) * width]
     return {
       opacity: interpolate(scrollX.value, input, [0, 1, 0], Extrapolation.CLAMP),
-      transform: [{ translateY: interpolate(scrollX.value, input, [14, 0, 14], Extrapolation.CLAMP) }],
+      transform: [{ translateY: interpolate(scrollX.value, input, reduced ? [0, 0, 0] : [14, 0, 14], Extrapolation.CLAMP) }],
     }
   })
 
@@ -90,7 +95,7 @@ const Slide = ({
     <View style={[styles.slide, { width, height }]}>
       <View style={styles.slideContent}>
         <Animated.View style={[styles.illustration, { height: imageHeight }, imageStyle]}>
-          <Image source={item.image} style={styles.image} resizeMode="contain" />
+          <OnboardingScene kind={item.key} active={active} reduced={reduced} />
         </Animated.View>
         <Animated.View style={[styles.copy, textStyle]}>
           <Text preset="default" style={[styles.title, { color: titleColor }]}>
@@ -137,6 +142,7 @@ export const OnboardingScreen = () => {
   const indexRef = useRef(0)
   const leavingRef = useRef(false)
   const scrollX = useSharedValue(0)
+  const reduced = useReducedMotion()
   const [index, setIndex] = useState(0)
   const [listHeight, setListHeight] = useState(0)
 
@@ -190,16 +196,19 @@ export const OnboardingScreen = () => {
           bounces={false}
           showsHorizontalScrollIndicator={false}
           keyExtractor={(item) => item.key}
+          extraData={index}
           renderItem={({ item, index: slideIndex }) => (
             <Slide
               item={item}
               index={slideIndex}
+              active={slideIndex === index}
+              reduced={reduced}
               scrollX={scrollX}
               width={width}
               height={listHeight}
               imageHeight={Math.min(
-                Math.round(windowHeight * 0.3),
-                Math.max(listHeight - 240, 160),
+                Math.round(windowHeight * 0.34),
+                Math.max(listHeight - 250, 220),
               )}
               titleColor={ONBOARDING_TITLE}
               bodyColor={ONBOARDING_BODY}
@@ -256,12 +265,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   illustration: {
-    width: "72%",
-    justifyContent: "center",
-  },
-  image: {
     width: "100%",
-    height: "100%",
+    maxWidth: 380,
+    paddingHorizontal: 20,
+    justifyContent: "center",
   },
   copy: {
     alignSelf: "stretch",

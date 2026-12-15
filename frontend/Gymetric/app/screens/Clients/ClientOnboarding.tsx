@@ -39,7 +39,7 @@ const CreateClient = () => {
     const [currentStep, setCurrentStep] = useState<STEPS>("Personal Info")
     const [form, setForm] = useState<ClientOnBoardingType>({
         primaryDetails: { name: '', phoneNumber: '', age: null, birthday: null, gender: 'Male', anniversaryDate: null, onboardingPurpose: 'General Fitness' },
-        dependents: [], amount: 0, amountReceived: 0, method: 'Cash', startDate: new Date()
+        dependents: [], amount: 0, amountReceived: 0, method: 'UPI', startDate: new Date()
     })
     const [memberships, setMemberships] = useState<{ [key: string]: any }[]>([])
     const [selectedMembership, setSelectedMembership] = useState<{ [key: string]: any }[]>([])
@@ -144,6 +144,7 @@ const CreateClient = () => {
             method: splitsMethod(form.splits?.length ? form.splits : [{ method: form.method, amount: 0 }]),
             splits,
             startDate: format(form.startDate, 'yyyy-MM-dd'),
+            paymentDate: form.paymentDate ? form.paymentDate.toISOString() : undefined,
             planId: selectedMembership?.[0]?._id,
             primaryDetails: {
                 ...form.primaryDetails,

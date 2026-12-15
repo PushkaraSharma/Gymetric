@@ -11,7 +11,8 @@ import { ThemedStyle } from '@/theme/types'
 import { api } from '@/services/Api'
 import { useAppSelector } from '@/redux/Hooks'
 import { selectGymInfo } from '@/redux/state/GymStates'
-import { useWhatsAppOn } from '@/utils/permissions'
+import { useFeature, usePermissions, useWhatsAppOn } from '@/utils/permissions'
+import { FingerprintCard } from '@/components/biometric/FingerprintCard'
 import { ShareReceiptButton } from '@/components/ShareReceiptButton'
 import { ReceiptInput } from '@/utils/useReceipt'
 import { rupees } from '@/utils/money'
@@ -34,6 +35,8 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
   const { themed, theme: { colors, spacing } } = useAppTheme()
   const gym = useAppSelector(selectGymInfo)
   const whatsappOn = useWhatsAppOn()
+  const hasReader = useFeature('biometric')
+  const canEnroll = usePermissions()('clients.edit')
   const [client, setClient] = useState<any>(null)
 
   // The gym's WhatsApp switch can change outside this app (admin panel, another phone), so reload it when this screen opens.
@@ -129,6 +132,12 @@ const MembershipSuccessScreen = ({ route, navigation }: any) => {
           <View style={[themed($note), { backgroundColor: colors.successBackground }]}>
             <MessageCircle size={18} color={colors.success} />
             <Text size="sm" style={{ color: colors.success, flex: 1 }} text={`${params.kind === 'new' ? 'Welcome' : 'Renewal'} message goes to ${params.clientName.split(' ')[0]} on WhatsApp automatically.`} />
+          </View>
+        ) : null}
+
+        {params.kind === 'new' && hasReader ? (
+          <View style={{ width: '100%', marginTop: spacing.md }}>
+            <FingerprintCard kind="member" id={params.clientId} canEdit={canEnroll} autoStart />
           </View>
         ) : null}
       </ScrollView>

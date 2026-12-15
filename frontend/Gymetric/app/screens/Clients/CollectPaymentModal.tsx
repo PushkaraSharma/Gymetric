@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { View, TextStyle } from 'react-native'
+import { Pressable, View, TextStyle, ViewStyle } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
+import { Calendar } from 'lucide-react-native'
+import { formatDate, isToday } from 'date-fns'
+import DateTimePickerModal from 'react-native-modal-datetime-picker'
 import { useAppTheme } from '@/theme/context'
 import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
@@ -22,16 +25,20 @@ const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => 
     const { theme: { colors, spacing }, themed } = useAppTheme()
     const navigation = useNavigation<any>()
     const [amount, setAmount] = useState('')
-    const [splits, setSplits] = useState<PaymentSplit[]>([{ method: 'Cash', amount: 0 }])
+    const [splits, setSplits] = useState<PaymentSplit[]>([{ method: 'UPI', amount: 0 }])
     const [remarks, setRemarks] = useState('')
+    const [paymentDate, setPaymentDate] = useState<Date | undefined>(undefined)
+    const [showDatePicker, setShowDatePicker] = useState(false)
     const [loading, setLoading] = useState(false)
 
     // Opens ready to clear the whole balance; the amount can still be lowered for a part payment.
     useEffect(() => {
         if (!visible) return
         setAmount(client?.balance > 0 ? String(client.balance) : '')
-        setSplits([{ method: 'Cash', amount: 0 }])
+        setSplits([{ method: 'UPI', amount: 0 }])
         setRemarks('')
+        setPaymentDate(undefined)
+        setShowDatePicker(false)
     }, [visible, client?.balance])
 
     const total = Number(amount) || 0
@@ -58,6 +65,7 @@ const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => 
             amount: total,
             method,
             splits: sent,
+            date: paymentDate ? paymentDate.toISOString() : undefined,
             remarks: remarks || undefined,
         })
         setLoading(false)
@@ -92,9 +100,37 @@ const CollectPaymentModal = ({ visible, onClose, client, onSuccess }: Props) => 
                 placeholder="Remarks (optional)"
                 value={remarks}
                 onChangeText={setRemarks}
-                style={[themed($input), { marginTop: spacing.md }]}
+                style={[themed($input), { marginTop: spacing.md, marginBottom: spacing.xs }]}
                 placeholderTextColor={colors.textDim}
                 accessibilityLabel="Remarks"
+            />
+            <Pressable
+                onPress={() => setShowDatePicker(true)}
+                style={themed($paidDateRow)}
+                accessibilityRole="button"
+                accessibilityLabel="Payment collected date"
+            >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Calendar size={14} color={colors.textDim} />
+                    <Text size="xs" style={{ color: colors.textDim }}>Paid on</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text size="xs" weight={paymentDate ? 'semiBold' : 'medium'} style={{ color: paymentDate ? colors.primary : colors.textDim }}>
+                        {paymentDate ? formatDate(paymentDate, 'dd MMM yyyy') : 'Today'}
+                    </Text>
+                    <Text size="xxs" style={{ color: colors.primary }}>Change</Text>
+                </View>
+            </Pressable>
+            <DateTimePickerModal
+                isVisible={showDatePicker}
+                mode="date"
+                maximumDate={new Date()}
+                date={paymentDate ?? new Date()}
+                onConfirm={(date) => {
+                    setPaymentDate(isToday(date) ? undefined : date)
+                    setShowDatePicker(false)
+                }}
+                onCancel={() => setShowDatePicker(false)}
             />
             <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
                 <Button title="Cancel" variant="tonal" style={{ flex: 1 }} onPress={onClose} disabled={loading} />
@@ -114,4 +150,12 @@ const $input: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
     marginBottom: spacing.md,
     color: colors.text,
     backgroundColor: colors.background,
+})
+
+const $paidDateRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
+    marginBottom: spacing.xs,
 })
