@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, ViewStyle, useWindowDimensions } from 'react-native'
-import { BottomSheetScrollView } from '@gorhom/bottom-sheet'
 import { Text } from '@/components/Text'
 import { Button } from '@/components/Button'
 import { AppSheet } from '@/components/common/AppSheet'
@@ -19,13 +18,12 @@ export const WhatsNewModal = ({ visible, onClose }: Props) => {
   const { themed, theme: { colors } } = useAppTheme()
   const { height } = useWindowDimensions()
   const content = CURRENT_WHATS_NEW
-  const sheetMax = Math.round(height * 0.72)
-  const listMax = Math.max(160, sheetMax - 220)
+  const sheetMax = Math.round(height * 0.8)
 
   if (!content) return null
 
   return (
-    <AppSheet visible={visible} onClose={onClose} maxHeight={sheetMax}>
+    <AppSheet visible={visible} onClose={onClose} scrollable maxHeight={sheetMax}>
       <View style={$headerRow}>
         <Text preset="heading" weight="bold">{content.title}</Text>
         <View style={themed($badge)}>
@@ -35,22 +33,15 @@ export const WhatsNewModal = ({ visible, onClose }: Props) => {
       <Text size="xs" style={{ color: colors.textDim, marginBottom: spacing.md }}>
         Here's what changed in this update
       </Text>
-      <BottomSheetScrollView
-        style={{ maxHeight: listMax }}
-        contentContainerStyle={{ paddingBottom: spacing.xs }}
-        showsVerticalScrollIndicator
-        nestedScrollEnabled
-      >
-        {content.highlights.map((item, index) => (
-          <View key={index} style={$bulletRow}>
-            <Text style={{ color: colors.primary, marginRight: spacing.sm, marginTop: 1 }}>•</Text>
-            <View style={{ flex: 1 }}>
-              <Text size="sm" weight="semiBold" style={{ color: colors.text }}>{item.title}</Text>
-              <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{item.description}</Text>
-            </View>
+      {content.highlights.map((item, index) => (
+        <View key={index} style={$bulletRow}>
+          <Text style={{ color: colors.primary, marginRight: spacing.sm, marginTop: 1 }}>•</Text>
+          <View style={{ flex: 1 }}>
+            <Text size="sm" weight="semiBold" style={{ color: colors.text }}>{item.title}</Text>
+            <Text size="xs" style={{ color: colors.textDim, marginTop: 2 }}>{item.description}</Text>
           </View>
-        ))}
-      </BottomSheetScrollView>
+        </View>
+      ))}
       <Button title="Got it" onPress={onClose} style={{ marginTop: spacing.sm }} />
     </AppSheet>
   )
