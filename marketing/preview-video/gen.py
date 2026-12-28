@@ -50,7 +50,10 @@ html=f'''<!doctype html><meta charset="utf-8"><style>
 #logo{{left:338px;top:170px;width:210px;height:210px;border-radius:50px;background:#fff url(../../frontend/Gymetric/assets/images/app-icon.png) center/100%;box-shadow:0 34px 70px rgba(52,36,140,.3)}}
 #note{{left:0;width:886px;top:742px;text-align:center;font-size:29px;font-weight:500;color:#5a5480;letter-spacing:-.3px}}
 #tag{{left:0;width:886px;top:566px;text-align:center;font-size:54px;font-weight:700;color:#2A1B8F;letter-spacing:-1.4px;line-height:1.16}}
-svg{{display:block}}</style>
+svg{{display:block}}
+#abar,#ages{{z-index:20}}.andr{{display:none}}.A .andr{{display:block}}.A #body{{border-radius:76px}}.A #bez{{border-radius:71px}}.A #scr{{border-radius:58px}}.A #isl{{left:304px;top:42px;width:32px;height:32px;border-radius:50%;transform:translateZ(1px)}}
+.A #abar{{display:flex;left:42px;top:24px;width:520px;height:32px;justify-content:space-between;align-items:center;font-size:26px;font-weight:600;color:#10131c}}#ages{{left:217px;bottom:12px;width:170px;height:6px;border-radius:3px;background:#10131c;opacity:.75}}
+.strip{{position:absolute;left:0;top:0;width:604px;height:82px;background-size:120800px 1313px;background-position:-4000px 0}}</style>
 <div class="abs bg" id="b1"></div><div class="abs bg" id="b2"></div><div class="abs bg" id="b3"></div>{heads}
 <div class="abs" id="stage"><div class="abs" id="phone"><div class="abs" id="body"></div><div class="abs" id="bez"></div><div class="abs" id="scr">
 <div class="ly" id="Lh" style="background-image:url(assets/home.png)"></div>
@@ -58,7 +61,7 @@ svg{{display:block}}</style>
 <div class="ly" id="Lc"><canvas id="cc" width="904" height="1966"></canvas></div>
 <div class="ly" id="Lr" style="background-image:url(assets/reader.png)"></div>
 <div class="ly" id="Lg" style="background:#F8FAFC">{crop('g0',0,322,'top:0')}<div class="abs" id="glist">{crop('gR',327,435)}{crop('gK',435,544)}{crop('gT',544,1500)}</div><div class="abs" style="left:0;top:1000px;width:604px;height:313px;background:linear-gradient(rgba(248,250,252,0),#F8FAFC 60%)"></div></div>
-<div class="abs" id="dim" style="inset:0;background:#e9fff1"></div></div><div class="abs" id="isl"></div></div></div>
+<div class="abs" id="dim" style="inset:0;background:#e9fff1"></div><div class="abs andr" id="abar"><span>9:41</span><svg width="112" height="30" viewBox="0 0 112 30" fill="#10131c"><path d="M17 25L2 9.500a22 22 0 0 1 30 0z"/><path d="M42 25h22V3z"/><rect x="80" y="1" width="7" height="4" rx="1"/><rect x="75" y="4" width="17" height="22" rx="3.500"/></svg></div><div class="abs andr" id="ages"></div></div><div class="abs" id="isl"></div><div class="abs andr" style="left:636px;top:300px;width:8px;height:150px;border-radius:0 6px 6px 0;background:#2b3247"></div><div class="abs andr" style="left:636px;top:500px;width:8px;height:88px;border-radius:0 6px 6px 0;background:#2b3247"></div></div></div>
 <div class="abs bb in" id="m1" style="left:26px;top:720px">Can I pay by UPI?</div><div class="abs bb og" id="m2" style="right:26px;top:900px">Your plan ends on 30 Dec<small>9:41 AM{ticks('k1')}</small></div>
 <div class="abs bb in" id="m3" style="left:22px;top:1130px">Will renew tomorrow 👍</div><div class="abs bb og" id="m4" style="right:22px;top:1330px">Payment received. Thank you!<small>9:41 AM{ticks('k2')}</small></div>
 <svg class="abs" id="fx" style="left:0;top:0" width="886" height="1920"></svg>
@@ -81,7 +84,7 @@ svg{{display:block}}</style>
 <script>
 '''
 js=r'''
-const END=25,V=location.search.includes('social')?1:0,$=i=>document.getElementById(i),cl=x=>Math.max(0,Math.min(1,x)),mix=(a,b,p)=>a+(b-a)*p;
+const A=location.search.includes('play')?1:0,END=25,V=location.search.includes('social')?1:0,$=i=>document.getElementById(i),cl=x=>Math.max(0,Math.min(1,x)),mix=(a,b,p)=>a+(b-a)*p;
 const p=(t,a,d)=>cl((t-a)/d),out=x=>1-(1-x)**4,io=x=>x<.5?4*x**3:1-(-2*x+2)**3/2;
 const sp=(t,a,f=2.1,z=5.5)=>t<=a?0:1-Math.exp(-z*(t-a))*Math.cos(f*6.283*(t-a));
 const st=(e,o,tr,bl=0)=>{e.style.visibility=o<=.001?'hidden':'visible';e.style.opacity=o;e.style.transform=tr;e.style.filter=bl>.2?`blur(${bl}px)`:'none'};
@@ -93,9 +96,13 @@ const PO=[[0,.01,0,0,-9,3,1.5,1],[2.35,.8,0,0,-7,3,1,1],[5.45,.7,0,40,-4,3,0,.95
 const pose=t=>{let v=PO[0].slice(2);for(const k of PO.slice(1)){const e=io(p(t,k[0],k[1]));if(e>0)v=v.map((a,i)=>mix(a,k[i+2],e))}return v};
 const OX=(1080-886*.9)/2,OY=62,Z=.9;if(V){document.documentElement.style.width='1080px';Object.assign(document.body.style,{overflow:'visible',transformOrigin:'0 0',transform:`translate(${OX}px,${OY}px) scale(${Z})`});for(const e of document.querySelectorAll('.bg'))e.style.inset='-72px -160px -160px'}
 const BR=e=>{const r=e.getBoundingClientRect();return V?{left:(r.left-OX)/Z,top:(r.top-OY)/Z,width:r.width/Z,height:r.height/Z}:r};
-const seq={};const draw=(id,n)=>{const im=seq[id][Math.max(0,Math.min(seq[id].length-1,n))],c=$(id);if(c._l!==im){c.getContext('2d').drawImage(im,0,0,904,1966);c.getContext('2d').drawImage(im,330,16,4,112,334,16,240,112);c._l=im}};
+if(A){document.documentElement.classList.add('A');for(const [l,n] of [['Lh','home'],['Lr','reader'],['Lg','gate']]){const d=document.createElement('div');d.className='strip';d.style.backgroundImage=`url(assets/${n}.png)`;$(l).append(d)}}
+// Android: wipe the iPhone status bar from a recorded frame by stretching one column across it
+const clean=im=>{const o=new OffscreenCanvas(904,1966),g=o.getContext('2d');g.drawImage(im,0,0,904,1966);if(A)g.drawImage(im,30*im.width/904,0,2,124*im.height/1966,0,0,904,124);return o};
+const openChat=T=>{const c=$('cc'),g=c.getContext('2d'),k=out(p(T,8.4,.45));g.drawImage(clean(seq.cc[0]),0,0);g.drawImage(clean(seq.cc[50]),(1-k)*904,0);c._l=0};
+const seq={};const draw=(id,n)=>{const im=seq[id][Math.max(0,Math.min(seq[id].length-1,n))],c=$(id);if(c._l!==im){c.getContext('2d').drawImage(clean(im),0,0);if(!A)c.getContext('2d').drawImage(im,330,16,4,112,334,16,240,112);c._l=im}};
 const slide=(id,t,a,first)=>{const k=first?1:out(p(t,a,.5));const e=$(id);e.style.visibility=k<=0?'hidden':'visible';e.style.transform=`translateX(${(1-k)*604}px)`};
-$('tag').innerHTML=V?'Free to start.':'Run your gym from one app.';if(V)$('tag').style.fontSize='66px';
+$('tag').innerHTML=V&&!A?'Free to start.':'Run your gym from one app.';if(V&&!A)$('tag').style.fontSize='66px';
 function render(T){let s='';
  const burst=(t,a,x,y,c,R)=>{const u=p(t,a,.65),e=out(u);if(u<=0||u>=1)return;s+=`<circle cx="${x}" cy="${y}" r="${e*R}" fill="none" stroke="${c[0]}" stroke-width="${7*(1-u)}" opacity="${1-u}"/>`;for(let i=0;i<14;i++){const g=i/14*6.283+.3,d=e*R*(1.05+.3*(i%3));s+=`<circle cx="${x+Math.cos(g)*d}" cy="${y+Math.sin(g)*d}" r="${(i%3+1)*4.500*(1-u)}" fill="${c[i%c.length]}"/>`}};
  // backgrounds
@@ -108,7 +115,7 @@ function render(T){let s='';
  slide('Lp',T,2.3);slide('Lc',T,7.8,T>7.75&&T<7.8);slide('Lr',T,11.8);slide('Lg',T,15.75);
  draw('cp',Math.round((t2-.3)*30));$('btn').style.opacity=t2>1.35?1:0;$('btn').style.transform=`scale(${1-.05*press})`;$('btn').style.filter=`brightness(${1-.18*press})`;
  // chat recording: open chat, wait, type, then the empty box after sending
- draw('cc',T<8.3?0:T<9.7?Math.round((T-8.3)*30):T<10.55?Math.round(mix(TY[0],TY[1],p(T,9.75,.6))):50);
+ if(A&&T>=8.4&&T<9)openChat(T);else draw('cc',A&&T<8.4?0:A&&T<9.7?50:T<8.3?0:T<9.7?Math.round((T-8.3)*30):T<10.55?Math.round(mix(TY[0],TY[1],p(T,9.75,.6))):50);
  $('dim').style.opacity=io(p(t2,2.95,.7))*.72*(1-p(T,7.75,.3));$('dim').style.background=T>14?'#F8FAFC':'#e9fff1';
  // 1 bubbles
  pop($('m1'),T,.45,220,260,2.2,-3);pop($('m2'),T,.72,-220,180,2.24,2);pop($('m3'),T,1.0,200,40,2.28,-2);pop($('m4'),T,1.26,-200,-120,2.3,2.5);
