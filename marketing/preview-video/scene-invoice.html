@@ -1,0 +1,97 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:886px;height:1920px;overflow:hidden;font-family:-apple-system,"SF Pro Display",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}.bg{inset:0}
+#b1{background:radial-gradient(700px 600px at 8% 4%,#CFC5FF,transparent 70%),radial-gradient(700px 600px at 100% 100%,#DDF3E6,transparent 70%),linear-gradient(#EFEAFF,#FAF9FF 55%,#EDE8FF)}
+#b2{background:radial-gradient(700px 600px at 8% 4%,#A9EBC3,transparent 70%),radial-gradient(700px 600px at 100% 100%,#D9D2FF,transparent 70%),linear-gradient(#DDF8E7,#F6FFF9 55%,#DDF7E7)}
+.line{left:0;width:886px;text-align:center;font-weight:800;font-size:96px;letter-spacing:-3.4px;line-height:1.1;color:#2A1B8F;white-space:nowrap}
+.w{display:inline-block;position:relative;margin:0 12px}
+.hl{position:absolute;inset:4px -20px 0;border-radius:22px;background:#5DE08F;transform-origin:0 50%;z-index:-1}
+#stage{inset:0;perspective:2200px;transform-style:preserve-3d}
+#phone{left:123px;top:500px;width:640px;height:1370px;transform-style:preserve-3d}
+#body{inset:0;border-radius:104px;background:linear-gradient(120deg,#5a6382,#1d2338 18%,#10141f 60%,#49516c);box-shadow:0 70px 110px -20px rgba(52,36,140,.42),0 18px 40px rgba(52,36,140,.22)}
+#bez{inset:5px;border-radius:99px;background:#05060a}
+#scr{left:18px;top:18px;width:604px;height:1334px;border-radius:86px;overflow:hidden;background:#a9abb6}
+#scr .img{position:absolute;left:0;width:604px;background-image:url(assets/06-payments.png);background-size:604px auto}
+#isl{left:232px;top:36px;width:176px;height:50px;border-radius:30px;background:#000}
+#tap{border-radius:50%;width:96px;height:96px;background:rgba(255,255,255,.45);border:5px solid #fff;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.chip{display:flex;align-items:center;gap:14px;background:#fff;border-radius:60px;padding:15px 28px 15px 16px;font-weight:700;font-size:35px;letter-spacing:-.6px;color:#1b1552;box-shadow:0 20px 44px rgba(56,40,150,.25),0 3px 8px rgba(56,40,150,.12);white-space:nowrap}
+.dot{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:28px;font-weight:800}
+#pdf{left:103px;top:760px;width:680px;height:438px;border-radius:20px;background:#fff url(assets/invoice.png) 0 0/100% auto;box-shadow:0 50px 90px rgba(35,25,110,.38),0 6px 18px rgba(35,25,110,.18)}
+#card{left:38px;top:880px;width:810px;height:548px;border-radius:52px;background:linear-gradient(115deg,#BFF3D1,#fff 52%);box-shadow:0 60px 110px rgba(14,90,50,.32),0 8px 22px rgba(14,90,50,.14)}
+#ico{left:4px;top:806px;width:150px;height:150px;border-radius:38px;background:linear-gradient(#5FF07F,#1FBF54);box-shadow:0 24px 46px rgba(16,130,60,.42);display:grid;place-items:center}
+#who{left:138px;top:32px;font-size:40px;font-weight:800;color:#0c2a1a;letter-spacing:-.8px}#who small{display:block;font-size:28px;font-weight:500;color:#4d7a60;letter-spacing:-.2px;margin-top:2px}
+#doc b{white-space:nowrap}
+#bub{left:42px;top:156px;width:726px;height:352px;border-radius:34px 34px 10px 34px;background:#D6FBCB;padding:18px;box-shadow:0 4px 12px rgba(14,90,50,.12)}
+#doc{height:182px;border-radius:22px;background:#C2F0B6;display:flex;align-items:center;gap:26px;padding:0 24px}
+#slot{width:204px;height:131px;flex:none}#doc b{display:block;font-size:34px;letter-spacing:-.8px;color:#0f2b1a}#doc i{font-style:normal;font-size:28px;color:#4d7a60}
+#msg{font-size:35px;color:#0f2b1a;padding:20px 10px 0;letter-spacing:-.5px}
+#tick{right:26px;bottom:18px;display:flex;align-items:center;gap:10px;font-size:27px;color:#5b8069}
+svg{display:block}
+</style>
+<div class="abs bg" id="b1"></div><div class="abs bg" id="b2"></div>
+<div class="abs line" id="l1" style="top:150px"><span class="w">Fees</span><span class="w">paid?</span></div>
+<div class="abs line" id="l2" style="top:268px;z-index:1"><span class="w">Invoice</span><span class="w" style="margin-left:32px"><span class="hl" id="hl"></span>sent.</span></div>
+<div class="abs" id="stage"><div class="abs" id="phone">
+ <div class="abs" id="body"></div><div class="abs" id="bez"></div>
+ <div class="abs" id="scr"><div class="abs" style="left:0;top:0;width:604px;height:110px;background:#a8abb7"></div>
+  <div class="img" id="back" style="top:100px;height:691px"></div>
+  <div class="abs" style="left:0;top:785px;width:604px;height:560px;background:linear-gradient(#b4a4ac,#aaacb7)"></div>
+  <div class="abs" id="sheet" style="left:0;top:792px;width:604px;height:560px;background:#fff;border-radius:42px 42px 0 0;overflow:hidden"><div class="img" style="top:0;height:490px;background-position:0 -692px"></div>
+   <div class="abs" style="left:30px;top:326px;width:544px;height:74px;background:#fff"></div><div class="img" id="btn" style="top:330px;left:33px;width:538px;height:66px;border-radius:17px;background-position:-33px -1022px"></div></div>
+  <div class="abs" style="left:62px;top:28px;font-size:27px;font-weight:700;color:#10131c">9:41</div>
+  <svg class="abs" style="left:474px;top:32px" width="84" height="26" fill="#10131c"><rect x="0" y="15" width="5" height="8" rx="1.5"/><rect x="8" y="11" width="5" height="12" rx="1.5"/><rect x="16" y="6" width="5" height="17" rx="1.5"/><rect x="24" y="1" width="5" height="22" rx="1.5"/><rect x="42" y="3" width="36" height="19" rx="6"/><rect x="80" y="9" width="3" height="7" rx="1.5"/></svg>
+  <div class="abs" id="dim" style="inset:0;background:#e9fff1"></div>
+ </div><div class="abs" id="isl"></div></div></div>
+<svg class="abs" id="fx" style="left:0;top:0" width="886" height="1920"></svg>
+<div class="abs" id="tap"></div>
+<div class="abs chip" id="c1" style="left:28px;top:1000px"><span class="dot" style="background:#17B26A">✓</span>₹6,500 received</div>
+<div class="abs chip" id="c2" style="right:34px;top:840px"><span class="dot" style="background:#5B3DF5;font-size:20px">UPI</span>₹4,500</div>
+<div class="abs chip" id="c3" style="right:44px;top:1130px"><span class="dot" style="background:#F59E0B">₹</span>Cash ₹2,000</div>
+<div class="abs" id="card"><div class="abs" id="who">Amit Sharma<small>WhatsApp</small></div>
+ <div class="abs" id="bub"><div id="doc"><div id="slot"></div><div><b>Invoice-INV-7998263A</b><i>PDF</i></div></div><div id="msg">Hello Amit, here is your invoice.</div>
+ <div class="abs" id="tick">9:41 AM<svg width="46" height="28" fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" id="tk"><path d="M3 15l8 8L28 5"/><path d="M18 22l1.500 1.500L38 5" id="t2"/></svg></div></div></div>
+<div class="abs" id="ico"><svg width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l1.650-3.800a9 9 0 1 1 3.400 2.900l-5.050.900"/><path fill="#fff" d="M9 10a.5.5 0 0 0 1 0v-1a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg></div>
+<div class="abs" id="pdf"></div>
+<div class="abs chip" id="c4" style="right:20px;top:1486px;font-size:40px"><span class="dot" style="background:#1E9BF0">✓</span>Seen</div>
+<script>
+const END=5.5,$=i=>document.getElementById(i),cl=x=>Math.max(0,Math.min(1,x)),mix=(a,b,p)=>a+(b-a)*p;
+const p=(t,a,d)=>cl((t-a)/d),out=x=>1-(1-x)**4,io=x=>x<.5?4*x**3:1-(-2*x+2)**3/2;
+const sp=(t,a,f=2.1,z=5.5)=>t<=a?0:1-Math.exp(-z*(t-a))*Math.cos(f*6.283*(t-a));   // spring with a small overshoot
+const st=(e,o,tr,bl=0)=>{e.style.opacity=o;e.style.transform=tr;e.style.filter=bl>.2?`blur(${bl}px)`:'none'};
+const word=(e,t,a)=>{const k=out(p(t,a,.45));st(e,k,`translateY(${(1-k)*54}px)`,(1-k)*12)};
+const pop=(e,t,a,dx,dy,off,r=0)=>{const k=sp(t,a,1.900,10.500),o=p(t,a,.1)*(1-p(t,off,.18));const fl=Math.sin(t*2.200+dx)*5;st(e,o,`translate(${(1-cl(k))*dx}px,${(1-cl(k))*dy+fl}px) scale(${Math.max(.01,k)*(1-.3*p(t,off,.18))}) rotate(${r}deg)`,(1-cl(k))*7)};
+const [f1,f2]=$('l1').children,[i1,i2]=$('l2').children;
+function render(t){
+ $('b2').style.opacity=io(p(t,3.0,.6));
+ word(f1,t,.05);word(f2,t,.17);word(i1,t,3.3);word(i2,t,3.46);$('hl').style.transform=`scaleX(${out(p(t,3.66,.35))})`;
+ // phone
+ const k=sp(t,-.12,.900,4.500),q=io(p(t,2.95,.7)),press=Math.sin(Math.PI*p(t,1.72,.26));
+ $('phone').style.transform=`translateY(${(1-k)*900+q*40+Math.sin(t*1.600)*6}px) rotateY(${mix(-26,-9,cl(k))+t*2.200+q*3}deg) rotateX(${mix(14,3,cl(k))}deg) rotateZ(${mix(5,1.500,cl(k))-q*1.500}deg) scale(${1-.05*q-.012*press})`;
+ $('sheet').style.transform=`translateY(${(1-out(p(t,.32,.5)))*570}px)`;
+ $('btn').style.transform=`scale(${1-.06*press})`;$('btn').style.filter=`brightness(${1-.18*press})`;
+ $('dim').style.opacity=q*.72;
+ pop($('c1'),t,.98,190,60,1.95,-3);pop($('c2'),t,1.12,-190,150,1.95,3);pop($('c3'),t,1.26,-190,-20,1.95,-2);
+ // tap
+ const b=$('btn').getBoundingClientRect(),X=b.left+b.width*.92,Y=b.top+b.height/2,tp=out(p(t,1.48,.26));
+ st($('tap'),tp*(1-p(t,1.98,.18)),`translate(${X-48+(1-tp)*110}px,${Y-48+(1-tp)*170}px) scale(${1.25-.25*tp-.22*press})`);
+ // burst
+ let s='';const burst=(a,x,y,c,R)=>{const u=p(t,a,.65),e=out(u);if(u<=0||u>=1)return;s+=`<circle cx="${x}" cy="${y}" r="${e*R}" fill="none" stroke="${c[0]}" stroke-width="${7*(1-u)}" opacity="${1-u}"/>`;for(let i=0;i<14;i++){const g=i/14*6.283+.3,d=e*R*(1.05+.3*(i%3));s+=`<circle cx="${x+Math.cos(g)*d}" cy="${y+Math.sin(g)*d}" r="${(i%3+1)*4.500*(1-u)}" fill="${c[i%c.length]}"/>`}};
+ burst(1.86,443,1000,['#5B3DF5','#5DE08F','#F59E0B'],390);burst(4.22,700,1390,['#1E9BF0','#5DE08F'],190);
+ $('fx').innerHTML=s;
+ // whatsapp card
+ const c=sp(t,3.02,1.500,6);st($('card'),p(t,3.02,.12),`translateY(${(1-c)*230+Math.sin(t*2)*4}px) scale(${mix(.72,1,c)})`,(1-cl(c))*8);
+ const i=sp(t,3.2,2,5.500);st($('ico'),p(t,3.2,.08),`scale(${Math.max(.01,i)}) rotate(${(1-i)*-40-6}deg) translateY(${Math.sin(t*2.400)*5}px)`);
+ // invoice: button -> hero -> chat attachment
+ const h=sp(t,1.86,1.200,5.500),f=io(p(t,3.12,.6)),sl=$('slot').getBoundingClientRect();
+ const hx=443,hy=mix(Y,1010,h),ex=sl.left+sl.width/2,ey=sl.top+sl.height/2;
+ const x=mix(mix(b.left+b.width/2,hx,h),ex,f),y=mix(hy,ey,f)-Math.sin(Math.PI*f)*210,sc=mix(mix(.08,1.13,h),sl.width/680,f);
+ st($('pdf'),p(t,1.86,.08),`translate(${x-443}px,${y-979}px) perspective(1500px) rotateY(${mix(mix(70,-10,h)+(t-1.900)*7,0,f)}deg) rotateZ(${mix(mix(-18,3,h),0,f)-Math.sin(Math.PI*f)*12}deg) scale(${sc})`,Math.sin(Math.PI*f)*2.500);
+ $('pdf').style.borderRadius=mix(20,40,f)+'px';
+ // ticks: one, two, blue
+ const bl=t>=4.22;$('tk').style.stroke=bl?'#1E9BF0':'#7d9a88';$('tick').style.opacity=p(t,3.74,.12);$('t2').style.opacity=p(t,3.98,.08);$('tk').style.transform=`scale(${1+.55*Math.sin(Math.PI*p(t,4.2,.34))})`;
+ pop($('c4'),t,4.3,-40,-110,99,-3);
+}
+const im=['06-payments','invoice'].map(n=>{const i=new Image;i.src=`assets/${n}.png`;return i.decode()});Promise.all(im).then(()=>{render(0);window.ready=true;if(location.hash=='#play'){const z=performance.now();(function l(){render((performance.now()-z)/1000%END);requestAnimationFrame(l)})()}});
+</script>
